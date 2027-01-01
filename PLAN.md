@@ -356,9 +356,10 @@ keydaemon stop minecraft  → CLI: kill one detached run by name
 
 Any stop path releases held inputs: mouse buttons AND keyboard keys are
 tracked while held (`press:` without `release:`) and swept on stop, so a
-stopped macro never leaves Shift stuck down. The one exception is an external
-hard kill of a detached process (`keydaemon stop` uses taskkill) — a graceful
-shutdown channel for that is v2.
+stopped macro never leaves Shift stuck down. `keydaemon stop` asks a detached
+run to shut down by creating `pids/<name>.stop`, which the run polls for. Only a
+run that doesn't exit within 3 seconds is killed from outside. Being killed from
+outside (that way or in Task Manager) is the one case that can leave a key down.
 
 ---
 

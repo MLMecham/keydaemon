@@ -70,5 +70,7 @@ keydaemon tracks every input a macro is *holding* — mouse buttons **and** keyb
 
 Every runner auto-registers in a global backstop the moment it is constructed — you *cannot* build one that escapes the sweep. `stop()` is idempotent and cascades children-first, so a hotkey supervisor always tears down its running loop before releasing its own listener. `stop_all()` does both an ordered profile teardown *and* a flat sweep of every runner ever created.
 
+`keydaemon stop` works the same way on detached runs: it asks the run to shut down, and the run releases what it holds and exits.
+
 !!! note "One honest limitation"
-    `keydaemon stop` on a *detached* process is an external hard kill (`taskkill`), so a detached macro holding a key at that exact moment can't release it. Every in-process path — exit key, the kill combo, `stop:self`/`stop:all`, natural completion — releases properly. Prefer the kill combo over `keydaemon stop` if a detached macro is misbehaving; it stops the process from the inside.
+    If a detached run doesn't exit within 3 seconds, `keydaemon stop` kills it from outside and says so. A killed process can't release anything, so a key it was holding stays down until you tap it. Ending the process yourself in Task Manager has the same effect.

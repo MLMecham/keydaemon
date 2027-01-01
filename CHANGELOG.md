@@ -21,6 +21,12 @@
   screen in one grab, as a flat list of `(r, g, b)` pixels.
 - Fixed: macros on an interval could crash at random with `ValueError: sleep
   length must be non-negative`.
+- Fixed: `keydaemon stop` could leave a detached macro's keys or mouse buttons
+  held down, because it killed the process from outside. It now asks the run to
+  shut down, which releases them, and only kills it if it doesn't exit within
+  3 seconds.
+- Long taps (`tap:w:5`) now let go within half a second of a stop instead of
+  holding for the full time.
 
 ## v0.1.0 (16/07/2026)
 
