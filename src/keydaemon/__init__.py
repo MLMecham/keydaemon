@@ -51,11 +51,10 @@ def load(name: str) -> MacroBuilder:
 
     For profiles, returns a builder whose .run() starts all listed macros.
     """
-    from keydaemon.loader import is_profile, load_macro, load_profile
+    from keydaemon.loader import is_profile, load_macro
 
     if is_profile(name):
-        macro_names = load_profile(name)
-        return _ProfileBuilder(name, macro_names)
+        return _ProfileBuilder(name)
 
     lm = load_macro(name)
     b = MacroBuilder()
@@ -77,18 +76,13 @@ def load(name: str) -> MacroBuilder:
 class _ProfileBuilder(MacroBuilder):
     """Internal: starts multiple macros concurrently on .run()."""
 
-    def __init__(self, profile_name: str, macro_names: list[str]) -> None:
+    def __init__(self, profile_name: str) -> None:
         super().__init__()
         self._profile_name = profile_name
-        self._macro_names = macro_names
 
     def run(self):  # type: ignore[override]
-        from keydaemon.loader import load_macro
-        from keydaemon.profile import Profile
-        from keydaemon.runner import make_runner
+        from keydaemon.profile import build_profile
 
-        p = Profile(name=self._profile_name)
-        for name in self._macro_names:
-            p.add_runner(make_runner(load_macro(name)))
+        p, _ = build_profile(self._profile_name)
         p.start()
         return p

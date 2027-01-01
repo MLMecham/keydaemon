@@ -27,6 +27,9 @@
   3 seconds.
 - Fixed: `keydaemon.load()` ignored a saved macro's hotkey and text triggers, so
   `.run()` started its actions right away instead of waiting for them.
+- Fixed: exit keys did nothing inside a profile. A macro's `exit_key` now stops
+  just that macro, and the profile's own `exit_key` stops all of them. The
+  terminal says which macro was stopped and why the profile closed.
 - Long taps (`tap:w:5`) now let go within half a second of a stop instead of
   holding for the full time.
 
