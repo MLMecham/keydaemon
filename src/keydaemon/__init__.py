@@ -64,6 +64,13 @@ def load(name: str) -> MacroBuilder:
     b._repeat_times = lm.repeat_times
     b._jitter = lm.jitter
     b._exit_key = lm.exit_key
+    b._hotkey = lm.hotkey or None
+    b._hotkey_mode = lm.hotkey_mode
+    b._expansions = dict(lm.expansions)
+    if lm.expand_pattern and lm.expand_replace:
+        b._expansions[lm.expand_pattern] = lm.expand_replace
+    else:
+        b._expand_pattern = lm.expand_pattern or None
     return b
 
 

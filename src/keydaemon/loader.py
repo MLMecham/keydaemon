@@ -246,6 +246,10 @@ def load_macro(name: str) -> LoadedMacro:
         pattern = trigger.get("pattern")
         replace = behavior.get("replace")
         expansions = dict(data.get("expansions", {}))
+        if not pattern and not expansions:
+            raise ValueError(
+                f"Macro {name!r}: an expand macro needs a pattern or an [expansions] entry"
+            )
 
         # No pattern may appear inside any replacement — typing that
         # replacement would re-trigger an expansion forever.

@@ -25,6 +25,8 @@
   held down, because it killed the process from outside. It now asks the run to
   shut down, which releases them, and only kills it if it doesn't exit within
   3 seconds.
+- Fixed: `keydaemon.load()` ignored a saved macro's hotkey and text triggers, so
+  `.run()` started its actions right away instead of waiting for them.
 - Long taps (`tap:w:5`) now let go within half a second of a stop instead of
   holding for the full time.
 
