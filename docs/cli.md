@@ -61,6 +61,8 @@ keydaemon capture my_macro --color      # hover + F9 to record pixel colors
 keydaemon enable my_macro / disable my_macro
 ```
 
+A new file lists every step you can use, commented out. Remove the first `#` on a line to use it.
+
 ### Profiles
 
 A profile starts several macros at once:

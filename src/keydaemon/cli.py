@@ -22,6 +22,27 @@ SHUTDOWN_GRACE = 1.0  # how long a run waits for a macro to finish its current s
 STOP_TIMEOUT = 3.0    # how long `stop` waits before killing; must exceed the two above
 
 
+# Every step a macro can use, commented out, so a new file teaches the format.
+# The descriptions are comments too: removing a line's first # leaves valid TOML.
+STEP_EXAMPLES = """\
+    # Steps run from top to bottom. Remove the first # on a line to use it.
+    # "tap:space",                      # press and let go of a key
+    # "tap:w:2",                        # the same, but hold it for 2 seconds
+    # "press:shift",                    # hold down a key, or a mouse button (left, right, middle)
+    # "release:shift",                  # let go of it
+    # "type:hello world",               # type some text
+    # "wait:0.5",                       # pause, in seconds
+    # "click:left",                     # click (left, right, middle)
+    # "click:left:2",                   # double-click
+    # "move_to:500,300",                # move the mouse to a spot on the screen
+    # "move_by:-50,0",                  # move the mouse from where it is now
+    # "scroll:-3",                      # scroll down 3 (3 scrolls up)
+    # "wait_for_color:500,300:#3A7D44", # wait until that spot is this color
+    # "if_color:500,300:#3A7D44:then=heal:else=attack",  # check a color, then run one of two macros
+    # "do:other_macro",                 # run another macro's steps
+    # "stop:self",                      # stop this macro
+    # "stop:all",                       # stop everything"""
+
 MACRO_TEMPLATES = {
     "loop": """\
 [meta]
@@ -41,8 +62,7 @@ repeat = -1      # -1 = forever, N = run N times
 
 [actions]
 sequence = [
-    # "tap:space",
-    # "wait:0.1",
+{steps}
 ]
 """,
     "expand": """\
@@ -55,6 +75,7 @@ start_on_boot = false
 
 [trigger]
 type = "expand"
+# pattern = "///go"    # typing this runs the steps under [actions] instead
 
 # Your snippet bank: type a pattern anywhere and it becomes the replacement.
 # Add as many as you like — they all share one keyboard listener.
@@ -62,6 +83,12 @@ type = "expand"
 "///{name}" = "your replacement text here"
 # "///sig" = "Your Name | you@example.com"
 # "///gg"  = "good game, well played!"
+
+# Only used by the pattern under [trigger].
+[actions]
+sequence = [
+{steps}
+]
 """,
     "manual": """\
 [meta]
@@ -83,9 +110,7 @@ repeat = -1        # -1 = loop until toggled off, N = run N times
 
 [actions]
 sequence = [
-    # "move_to:500,300",
-    # "click:left",
-    # "wait:0.5",
+{steps}
 ]
 """,
     "profile": """\
@@ -262,7 +287,7 @@ def new(name: str, macro_type: str, from_preset: str | None, force: bool) -> Non
     if path.exists() and not force:
         click.echo(f"Error: {path} already exists (use --force to overwrite).", err=True)
         sys.exit(1)
-    content = MACRO_TEMPLATES[macro_type].format(name=name)
+    content = MACRO_TEMPLATES[macro_type].format(name=name, steps=STEP_EXAMPLES)
     path.write_text(content, encoding="utf-8")
     click.echo(f"Created {path}")
 
@@ -499,11 +524,7 @@ def _capture_clicks(name: str) -> None:
 
     path = macro_path(name)
     sequence_lines = "\n".join(f'    "{s}",' for s in recorded)
-    content = MACRO_TEMPLATES["manual"].format(name=name)
-    content = content.replace(
-        "    # \"move_to:500,300\",\n    # \"click:left\",\n    # \"wait:0.5\",",
-        sequence_lines,
-    )
+    content = MACRO_TEMPLATES["manual"].format(name=name, steps=sequence_lines)
     path.write_text(content, encoding="utf-8")
     click.echo(f"Saved {len(recorded) // 2} click(s) to {path}")
 
@@ -537,11 +558,7 @@ def _capture_color(name: str) -> None:
     sequence_lines = "\n".join(
         f'    "wait_for_color:{x},{y}:{c}",' for x, y, c in recorded
     )
-    content = MACRO_TEMPLATES["manual"].format(name=name)
-    content = content.replace(
-        "    # \"move_to:500,300\",\n    # \"click:left\",\n    # \"wait:0.5\",",
-        sequence_lines,
-    )
+    content = MACRO_TEMPLATES["manual"].format(name=name, steps=sequence_lines)
     path.write_text(content, encoding="utf-8")
     click.echo(f"Saved {len(recorded)} color check(s) to {path}")
 
