@@ -4,12 +4,22 @@ import os
 import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import click
 
 from keydaemon._paths import macro_path, macros_dir, pid_file, pids_dir, log_file
 from keydaemon._types import GLOBAL_KILL_KEY
+
+# How `keydaemon stop` ends a detached run: it creates a stop file, the run
+# notices, releases whatever it is holding, and exits by itself. Killing the
+# process from outside would leave those keys stuck down, so that is only the
+# fallback for a run that doesn't exit in time.
+RUN_POLL = 0.2        # how often a run checks that it should still be going
+SHUTDOWN_GRACE = 1.0  # how long a run waits for a macro to finish its current step
+STOP_TIMEOUT = 3.0    # how long `stop` waits before killing; must exceed the two above
 
 
 MACRO_TEMPLATES = {
@@ -103,7 +113,8 @@ def main() -> None:
 @main.command()
 @click.argument("name")
 @click.option("--detach", is_flag=True, help="Run in background (detached from terminal).")
-def run(name: str, detach: bool) -> None:
+@click.option("--stop-file", type=click.Path(path_type=Path), default=None, hidden=True)
+def run(name: str, detach: bool, stop_file: Path | None) -> None:
     """Run a macro, profile, or built-in preset by name.
 
     TOML files in the macros directory always win; a built-in preset of that
@@ -114,8 +125,11 @@ def run(name: str, detach: bool) -> None:
         return
 
     from keydaemon.loader import is_profile, load_macro, load_profile
-    from keydaemon.profile import Profile, stop_all
+    from keydaemon.profile import Profile
     from keydaemon.runner import make_runner
+
+    def asked_to_stop() -> bool:
+        return stop_file is not None and stop_file.exists()
 
     _ensure_macro_exists(name)
     click.echo(f"Emergency kill: {GLOBAL_KILL_KEY}  (or: keydaemon stop)")
@@ -126,6 +140,8 @@ def run(name: str, detach: bool) -> None:
         loaded = [load_macro(mname) for mname in macro_names]
         for lm in loaded:
             p.add_runner(make_runner(lm))
+        if asked_to_stop():
+            return  # stopped while still loading: don't run a single step
         p.start()
         click.echo(f"Running profile '{name}' with {len(macro_names)} macro(s). Ctrl+C to stop.")
         for lm in loaded:
@@ -136,6 +152,8 @@ def run(name: str, detach: bool) -> None:
         lm = load_macro(name)
         p = Profile(name=name, exit_key=lm.exit_key)
         p.add_runner(make_runner(lm))
+        if asked_to_stop():
+            return  # stopped while still loading: don't run a single step
         p.start()
         if lm.description:
             click.echo(lm.description)
@@ -145,12 +163,31 @@ def run(name: str, detach: bool) -> None:
         click.echo(f"Running '{name}'. Ctrl+C to stop.")
 
     try:
-        import time
-        while p.is_running:
-            time.sleep(0.5)
+        while p.is_running and not asked_to_stop():
+            time.sleep(RUN_POLL)
     except KeyboardInterrupt:
         click.echo("\nStopping...")
-        stop_all()
+    _shut_down(p)
+
+
+def _shut_down(profile) -> None:
+    """Stop every macro, giving each a moment to finish the step it is on.
+
+    Macro threads are daemon threads, so exiting right away could cut a tap off
+    between its press and its release and leave that key down.
+    """
+    from keydaemon.profile import stop_all
+    from keydaemon.runner import MACRO_THREAD_PREFIX, _release_all_inputs
+
+    stop_all()
+    deadline = time.monotonic() + SHUTDOWN_GRACE
+    while time.monotonic() < deadline and (
+        profile.is_running
+        or any(t.name.startswith(MACRO_THREAD_PREFIX) for t in threading.enumerate())
+    ):
+        time.sleep(0.02)
+    # A press: that was already under way when stop_all() ran lands after its sweep.
+    _release_all_inputs()
 
 
 @main.command()
@@ -158,14 +195,13 @@ def run(name: str, detach: bool) -> None:
 def stop(name: str | None) -> None:
     """Stop a detached macro/profile by name, or all of them if no name given."""
     if name is not None:
-        _stop_one(pid_file(name), name)
+        _stop_all_of([(pid_file(name), name)])
         return
     files = sorted(pids_dir().glob("*.pid"))
     if not files:
         click.echo("No running keydaemon processes found.")
         return
-    for f in files:
-        _stop_one(f, f.stem)
+    _stop_all_of([(f, f.stem) for f in files])
 
 
 @main.command(name="list")
@@ -312,7 +348,9 @@ def _run_detached(name: str) -> None:
         )
         sys.exit(1)
 
-    cmd = [sys.executable, "-m", "keydaemon", "run", name]
+    stop_file = _stop_file(pf)
+    stop_file.unlink(missing_ok=True)  # left over from an interrupted `stop`
+    cmd = [sys.executable, "-m", "keydaemon", "run", name, "--stop-file", str(stop_file)]
     log = log_file().open("a")
     if sys.platform == "win32":
         proc = subprocess.Popen(
@@ -378,17 +416,43 @@ def _kill_pid(pid: int) -> None:
             pass
 
 
-def _stop_one(pf: Path, name: str) -> None:
+def _stop_file(pf: Path) -> Path:
+    """The file whose existence asks the run recorded in `pf` to shut down."""
+    return pf.with_suffix(".stop")
+
+
+def _stop_all_of(targets: list[tuple[Path, str]]) -> None:
+    """Ask every run to stop first, then wait, so the waits overlap."""
+    for pf, _ in targets:
+        pid = _read_pid(pf)
+        if pid is not None and _pid_alive(pid):
+            _stop_file(pf).touch()
+    deadline = time.monotonic() + STOP_TIMEOUT
+    for pf, name in targets:
+        _finish_stop(pf, name, deadline)
+
+
+def _finish_stop(pf: Path, name: str, deadline: float) -> None:
     pid = _read_pid(pf)
     if pid is None:
         click.echo(f"No running process for '{name}'.")
         return
-    if _pid_alive(pid):
-        _kill_pid(pid)
-        click.echo(f"Stopped '{name}' (PID {pid}).")
-    else:
+    if not _stop_file(pf).exists():
         click.echo(f"'{name}' was already stopped (cleaning up stale PID {pid}).")
-    pf.unlink(missing_ok=True)
+    else:
+        while (alive := _pid_alive(pid)) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if alive:
+            _kill_pid(pid)
+            click.echo(
+                f"Force-stopped '{name}' (PID {pid}): it didn't shut down in time. "
+                f"If a key or mouse button seems stuck, press it once."
+            )
+        else:
+            click.echo(f"Stopped '{name}' (PID {pid}).")
+    if _read_pid(pf) == pid:  # not if the same name was started again meanwhile
+        pf.unlink(missing_ok=True)
+        _stop_file(pf).unlink(missing_ok=True)
 
 
 def _capture_clicks(name: str) -> None:

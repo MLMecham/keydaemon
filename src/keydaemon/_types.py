@@ -6,6 +6,7 @@ MOUSE_BUTTONS = {"left", "right", "middle"}
 
 TAP_DURATION_MIN = 0.04
 TAP_DURATION_MAX = 0.08
+TAP_STOP_CHECK = 0.5  # a long tap notices a stop within this many seconds
 
 POSITION_JITTER_PX = 5
 

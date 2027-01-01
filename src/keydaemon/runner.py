@@ -7,6 +7,8 @@ import weakref
 from keydaemon.actions import Action
 from keydaemon.scheduler import run_scheduled
 
+MACRO_THREAD_PREFIX = "keydaemon-"
+
 # Backstop registry: EVERY runner auto-registers here in Runner.__init__, so a
 # global sweep can reach anything — even a child orphaned by a broken owner chain.
 # Weak refs so finished runners are collected; live ones stay reachable for kill.
@@ -176,7 +178,7 @@ class DaemonRunner(Runner):
         self._thread = threading.Thread(
             target=_run,
             daemon=True,
-            name=f"keydaemon-{self.token[:8]}",
+            name=f"{MACRO_THREAD_PREFIX}{self.token[:8]}",
         )
         self._thread.start()
 

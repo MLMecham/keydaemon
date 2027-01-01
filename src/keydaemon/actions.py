@@ -13,6 +13,7 @@ from keydaemon._types import (
     SMOOTH_STEPS,
     TAP_DURATION_MAX,
     TAP_DURATION_MIN,
+    TAP_STOP_CHECK,
     COLOR_POLL_INTERVAL,
 )
 
@@ -69,7 +70,11 @@ class TapAction:
         k = _resolve_key(self.key, ctrl.Key)
         hold = self.duration if self.duration is not None else random.uniform(TAP_DURATION_MIN, TAP_DURATION_MAX)
         ctrl.keyboard.press(k)
-        time.sleep(hold)
+        # Long holds (tap:w:5) sleep in steps, so a stop releases the key promptly.
+        while hold > 0 and not stop_requested():
+            step = min(hold, TAP_STOP_CHECK)
+            time.sleep(step)
+            hold -= step
         ctrl.keyboard.release(k)
 
 
