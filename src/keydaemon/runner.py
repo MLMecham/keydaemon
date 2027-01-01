@@ -5,6 +5,7 @@ import threading
 import traceback
 import uuid
 import weakref
+from collections.abc import Callable
 
 from keydaemon import _windows
 from keydaemon.actions import Action
@@ -171,11 +172,23 @@ class DaemonRunner(Runner):
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._ctrl: object | None = None
+        # Told "started", then "finished" or "stopped". Called on the macro's own thread,
+        # so a slow callback can't hold up the keyboard listener.
+        self.on_run: Callable[[str], None] | None = None
+
+    def _report(self, what: str) -> None:
+        if self.on_run is not None:
+            try:
+                self.on_run(what)
+            except Exception:
+                traceback.print_exc()
 
     def start(self) -> None:
         ctrl = self._ctrl = _make_controller()
 
         def _run() -> None:
+            outcome = "stopped"
+            self._report("started")
             try:
                 run_scheduled(
                     self._actions,
@@ -185,6 +198,8 @@ class DaemonRunner(Runner):
                     ctrl,
                     self._stop_event.is_set,
                 )
+                if not self._stop_event.is_set():
+                    outcome = "finished"
             finally:
                 # However the loop ended (finite run done, stop:self/stop:all,
                 # crash), tear down properly: cascade to children and release
@@ -194,6 +209,7 @@ class DaemonRunner(Runner):
                 # If someone else stopped us mid-press, that press landed after
                 # their sweep. Nothing can press after this point.
                 _release_all_inputs(ctrl)
+                self._report(outcome)
 
         self._thread = threading.Thread(
             target=_run,
@@ -256,14 +272,17 @@ class HotkeyRunner(Runner):
         self._mode = mode
         self._listener = None
         self._child: DaemonRunner | None = None
+        self.on_run: Callable[[str], None] | None = None  # passed on to every child
 
     def _make_child(self) -> DaemonRunner:
-        return DaemonRunner(
+        child = DaemonRunner(
             actions=list(self._actions),
             interval=self._interval,
             repeat_times=self._repeat_times,
             jitter=self._jitter,
         )
+        child.on_run = self.on_run
+        return child
 
     def _on_activate(self) -> None:
         # Runs on the listener thread — keep it quick and serialized.

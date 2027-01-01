@@ -96,7 +96,7 @@ Only left clicks are recorded, and not drags, scrolling or other mouse movement.
 
 If a macro with that name exists, capture refuses. Made a mistake? Run it again with `--force` to record over it.
 
-The file it writes plays your clicks once each time you press ++f6++. To repeat until you press ++f6++ again, set `repeat = -1`.
+To play a recording, run `keydaemon run my_macro`. That only gets it ready: it plays once each time you press ++f6++, and the terminal says when it starts and finishes. To repeat until you press ++f6++ again, set `repeat = -1`.
 
 ### Profiles
 

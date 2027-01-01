@@ -154,7 +154,10 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
 
     from keydaemon.loader import is_profile, load_macro
     from keydaemon.profile import Profile, build_profile
-    from keydaemon.runner import make_runner
+    from keydaemon.runner import HotkeyRunner, make_runner
+
+    def say_run(macro: str, what: str) -> None:
+        click.echo(f"'{macro}' {what}.")
 
     def asked_to_stop() -> bool:
         return stop_file is not None and stop_file.exists()
@@ -164,7 +167,9 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
     running_profile = is_profile(name)
     if running_profile:
         p, loaded = build_profile(
-            name, on_macro_exit=lambda macro: click.echo(f"Stopped '{macro}' (its exit key was pressed).")
+            name,
+            on_macro_exit=lambda macro: click.echo(f"Stopped '{macro}' (its exit key was pressed)."),
+            on_run=say_run,
         )
         if asked_to_stop():
             return  # stopped while still loading: don't run a single step
@@ -181,7 +186,10 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
     else:
         lm = load_macro(name)
         p = Profile(name=name, exit_key=lm.exit_key)
-        p.add_runner(make_runner(lm))
+        runner = make_runner(lm)
+        if isinstance(runner, HotkeyRunner):
+            runner.on_run = lambda what: say_run(name, what)
+        p.add_runner(runner)
         if asked_to_stop():
             return  # stopped while still loading: don't run a single step
         p.start()
@@ -326,7 +334,7 @@ def new(
 
 
 @main.command()
-@click.argument("name")
+@click.argument("name", required=False)
 @click.option("--color", "color_mode", is_flag=True, help="Record pixel color instead of click positions.")
 @click.option("--force", is_flag=True,
               help="Replace an existing macro, e.g. to redo a recording.")
@@ -336,11 +344,14 @@ def new(
 @click.option("--pause", type=click.FloatRange(min=0), default=None, metavar="SECONDS",
               help="Wait this long between inputs instead of as long as you did. 0 for no wait.")
 def capture(
-    name: str, color_mode: bool, force: bool, keys: bool, stop_key: str | None, pause: float | None
+    name: str | None, color_mode: bool, force: bool, keys: bool, stop_key: str | None,
+    pause: float | None,
 ) -> None:
     """Record mouse clicks, key presses or pixel colors into a macro file."""
     if color_mode and (keys or stop_key is not None or pause is not None):
         raise click.UsageError("--color can't be used with --keys, --stop-key or --pause.")
+    if name is None:
+        name = click.prompt("Name for this macro").strip()
     path = macro_path(name)
     if path.exists() and not force:  # before recording, so no clicks are wasted
         click.echo(f"Error: {path} already exists (use --force to record over it).", err=True)
@@ -601,6 +612,10 @@ def _write_recording(path: Path, name: str, steps: list[str]) -> None:
     path.write_text(content.replace("repeat = -1 ", "repeat = 1  "), encoding="utf-8")
 
 
+def _say_how_to_play(name: str) -> None:
+    click.echo(f"To play it: keydaemon run {name}, then press F6.")
+
+
 def _capture_inputs(name: str, keys: bool, stop_key: str, pause: float | None) -> None:
     from pynput.keyboard import Listener as KBListener
     from pynput.mouse import Button, Listener
@@ -649,6 +664,7 @@ def _capture_inputs(name: str, keys: bool, stop_key: str, pause: float | None) -
     if keys:
         what += f" and {recorder.keys} key press(es)"
     click.echo(f"Saved {what} to {path}")
+    _say_how_to_play(name)
 
 
 def _capture_color(name: str) -> None:
@@ -678,6 +694,7 @@ def _capture_color(name: str) -> None:
     path = macro_path(name)
     _write_recording(path, name, [f"wait_for_color:{x},{y}:{c}" for x, y, c in recorded])
     click.echo(f"Saved {len(recorded)} color check(s) to {path}")
+    _say_how_to_play(name)
 
 
 def _with_enabled(text: str, value: bool) -> str:

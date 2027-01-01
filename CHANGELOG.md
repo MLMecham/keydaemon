@@ -8,6 +8,9 @@
   recording instead of Esc; `--stop-key` picks another key.
 - `keydaemon capture` now records your pauses, and double-clicks as
   double-clicks. `--pause 0.05` uses a fixed pause instead, and `--pause 0` none.
+- `keydaemon capture` asks for a name if you leave it out, and says how to play the
+  recording.
+- `keydaemon run` says when a hotkey macro starts, finishes or is stopped.
 - `press:arrow_left` (and `arrow_right`, `arrow_up`, `arrow_down`) can hold an
   arrow key. `press:left` is the mouse button.
 - **Changed: positions are now real screen pixels everywhere.** If your display

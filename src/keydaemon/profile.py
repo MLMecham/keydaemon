@@ -5,6 +5,7 @@ import sys
 import time
 import weakref
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, TypeAlias
 
 from keydaemon import _windows
@@ -117,15 +118,18 @@ def _hotkey_str(key: str) -> str:
 
 
 def build_profile(
-    name: str, on_macro_exit: Callable[[str], None] | None = None
+    name: str,
+    on_macro_exit: Callable[[str], None] | None = None,
+    on_run: Callable[[str, str], None] | None = None,
 ) -> tuple[Profile, list[LoadedMacro]]:
     """Load a profile TOML into a Profile that is ready to start, plus its macros.
 
+    `on_run` is told a hotkey macro's name and "started", "finished" or "stopped".
     Disabled macros are left out and listed in the profile's `skipped`.
     Shared by the CLI and keydaemon.load() so the two can't drift.
     """
     from keydaemon.loader import is_enabled, load_macro, load_profile, profile_exit_key
-    from keydaemon.runner import make_runner
+    from keydaemon.runner import HotkeyRunner, make_runner
 
     p = Profile(name=name, exit_key=profile_exit_key(name), on_macro_exit=on_macro_exit)
     loaded = []
@@ -135,7 +139,10 @@ def build_profile(
         else:
             p.skipped.append(macro_name)
     for lm in loaded:
-        p.add_runner(make_runner(lm), name=lm.name, exit_key=lm.exit_key)
+        runner = make_runner(lm)
+        if on_run is not None and isinstance(runner, HotkeyRunner):
+            runner.on_run = partial(on_run, lm.name)
+        p.add_runner(runner, name=lm.name, exit_key=lm.exit_key)
     return p, loaded
 
 

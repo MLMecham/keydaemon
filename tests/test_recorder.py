@@ -152,3 +152,13 @@ def test_stop_key_can_be_changed(capture):
 def test_bad_options_are_refused(capture, monkeypatch, args):
     monkeypatch.setattr("pynput.keyboard.Key", SimpleNamespace(esc=1))
     assert capture(*args, keys=["esc"]).exit_code == 2
+
+
+def test_capture_asks_for_a_missing_name(capture, monkeypatch, tmp_path):
+    capture("--keys", keys=["a", "f10"])  # sets the keys
+    (tmp_path / "mine.toml").unlink()
+    result = CliRunner().invoke(cli.main, ["capture", "--keys"], input="mine\n")
+    assert result.exit_code == 0, result.output
+    assert "Name for this macro" in result.output
+    assert "keydaemon run mine, then press F6" in result.output
+    assert len(loader.load_macro("mine").actions) == 1
