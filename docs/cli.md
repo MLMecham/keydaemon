@@ -25,6 +25,9 @@ Press F6 to start/stop. Press F8 to quit.
 Running 'autoclicker'. Ctrl+C to stop.
 ```
 
+!!! note "Known quirk: your last command reappears after you quit"
+    keydaemon listens to keys but doesn't block them, so keys pressed while its terminal is focused also reach the terminal, which acts on them once keydaemon closes. In PowerShell, ++f8++ brings back your last command, so quitting with ++f8++ can leave it typed at the prompt. It doesn't run unless you press ++enter++; press ++esc++ to clear it. To avoid it, pick another `exit_key` or press it while a different window is focused. For the same reason, don't type commands into that terminal while keydaemon is running.
+
 ## Built-in presets install as TOML
 
 The CLI only ever runs TOML — presets are *factories* for TOML files. The first `keydaemon run autoclicker` generates `autoclicker.toml` into your macros dir and runs it; from then on **your file wins**, so customizing a preset is just editing a file.
@@ -55,7 +58,7 @@ Detached runs get one PID file each (`pids/<name>.pid`), so they coexist and sto
 keydaemon new my_macro                  # blank loop macro (default)
 keydaemon new my_macro --type manual    # hotkey-armed macro
 keydaemon new my_macro --type expand    # text expansion
-keydaemon new my_session --type profile # run several macros together
+keydaemon new my_session --macros a,b   # profile: run several macros together
 keydaemon capture my_macro              # click-to-record mouse positions
 keydaemon capture my_macro --color      # hover + F9 to record pixel colors
 keydaemon enable my_macro / disable my_macro
@@ -65,7 +68,14 @@ A new file lists every step you can use, commented out. Remove the first `#` on 
 
 ### Profiles
 
-A profile starts several macros at once:
+A profile starts several macros at once. Make one from macros you already have:
+
+```bash
+keydaemon new my_session --macros autoclicker,snippets
+keydaemon run my_session
+```
+
+That writes this file, which you can edit later to add or remove macros:
 
 ```toml
 [meta]
@@ -74,7 +84,10 @@ type = "profile"
 exit_key = "f11"           # optional: press to stop every macro in the profile
 
 [macros]
-run = ["autoclicker", "snippets"]
+run = [
+    "autoclicker",
+    "snippets",
+]
 ```
 
 Each macro's own `exit_key` stops only that macro, and the rest keep running. If two macros share an exit key, it stops both. When the last one stops, the profile closes and says why.

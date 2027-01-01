@@ -40,6 +40,10 @@
   nothing.
 - `keydaemon new` files now list every step a macro can use, commented out with
   a short description, so you can build one without opening the docs.
+- `keydaemon new my_session --macros autoclicker,snippets` makes a profile from
+  macros you already have, and tells you if a name doesn't exist.
+- `keydaemon list` shows which macros each profile starts, and marks any whose
+  file is missing.
 
 ## v0.1.0 (16/07/2026)
 

@@ -122,8 +122,7 @@ start_on_boot = false
 
 [macros]
 run = [
-    # "macro_one",
-    # "macro_two",
+{macros}
 ]
 """,
 }
@@ -244,12 +243,17 @@ def stop(name: str | None) -> None:
 @main.command(name="list")
 def list_macros() -> None:
     """List all macros in the keydaemon data directory."""
-    from keydaemon.loader import list_macros, is_profile
+    from keydaemon.loader import list_macros, is_profile, load_profile
     names = list_macros()
     if not names:
         click.echo(f"No macros in {macros_dir()} — only built-in presets:")
     for name in names:
-        tag = " [profile]" if is_profile(name) else ""
+        tag = ""
+        if is_profile(name):
+            members = [
+                m if macro_path(m).exists() else f"{m} (missing)" for m in load_profile(name)
+            ]
+            tag = f" [profile: {', '.join(members) or 'empty'}]"
         pid = _read_pid(pid_file(name))
         if pid is not None:
             if _pid_alive(pid):
@@ -265,15 +269,21 @@ def list_macros() -> None:
 
 @main.command()
 @click.argument("name")
-@click.option("--type", "macro_type", default="loop",
+@click.option("--type", "macro_type", default=None,
               type=click.Choice(["loop", "expand", "manual", "profile"]),
-              help="Type of macro to scaffold.")
+              help="Type of macro to scaffold (default: loop, or profile with --macros).")
+@click.option("--macros", default=None, metavar="NAME,NAME,...",
+              help="Make a profile that starts these macros together.")
 @click.option("--from", "from_preset", default=None, metavar="PRESET",
               help="Generate from a built-in preset instead of a blank template.")
 @click.option("--force", is_flag=True,
               help="Overwrite an existing macro file (e.g. to reset a preset to defaults).")
-def new(name: str, macro_type: str, from_preset: str | None, force: bool) -> None:
+def new(
+    name: str, macro_type: str | None, macros: str | None, from_preset: str | None, force: bool
+) -> None:
     """Create a new macro file from a template or a built-in preset."""
+    if macros is not None and (from_preset is not None or macro_type not in (None, "profile")):
+        raise click.UsageError("--macros makes a profile; it can't be used with --from or another --type.")
     if from_preset is not None:
         from keydaemon.export import install_preset
         try:
@@ -287,9 +297,20 @@ def new(name: str, macro_type: str, from_preset: str | None, force: bool) -> Non
     if path.exists() and not force:
         click.echo(f"Error: {path} already exists (use --force to overwrite).", err=True)
         sys.exit(1)
-    content = MACRO_TEMPLATES[macro_type].format(name=name, steps=STEP_EXAMPLES)
+    if macros is not None:
+        macro_type = "profile"
+        members = _check_members(name, macros)
+        member_lines = "\n".join(f'    "{m}",' for m in members)
+    else:
+        members = []
+        member_lines = '    # "macro_one",\n    # "macro_two",'
+    content = MACRO_TEMPLATES[macro_type or "loop"].format(
+        name=name, steps=STEP_EXAMPLES, macros=member_lines
+    )
     path.write_text(content, encoding="utf-8")
     click.echo(f"Created {path}")
+    if members:
+        click.echo(f"Start {', '.join(members)} together with: keydaemon run {name}")
 
 
 @main.command()
@@ -351,6 +372,37 @@ def _controls_line(lm, in_profile: bool = False) -> str:
     return " ".join(parts)
 
 
+def _check_members(profile_name: str, macros: str) -> list[str]:
+    """Parse `--macros a,b` and make sure a profile can run every one of them.
+
+    Reports all problems at once and changes nothing if there are any.
+    """
+    from keydaemon.loader import is_profile, list_macros
+    from keydaemon.presets import available
+
+    members = list(dict.fromkeys(m.strip() for m in macros.split(",") if m.strip()))
+    problems = [] if members else ["--macros needs at least one macro name."]
+    missing = False
+    for m in members:
+        if m == profile_name:
+            problems.append(f"'{m}' can't contain itself.")
+        elif is_profile(m):
+            problems.append(f"'{m}' is a profile, and a profile can only contain macros.")
+        elif not macro_path(m).exists() and m not in available():
+            problems.append(f"No macro named '{m}'.")
+            missing = True
+    if missing:
+        usable = [n for n in list_macros() if n != profile_name and not is_profile(n)]
+        usable += [n for n in available() if n not in usable]
+        problems.append(f"Available: {', '.join(usable)}")
+    if problems:
+        click.echo("Error: " + "\n".join(problems), err=True)
+        sys.exit(1)
+    for m in members:
+        _ensure_macro_exists(m)  # a built-in preset becomes a file the profile can load
+    return members
+
+
 def _ensure_macro_exists(name: str) -> None:
     """Make sure `run` has a TOML to load: install the built-in preset of that
     name on first run, or exit with an error naming what IS available."""
@@ -370,7 +422,7 @@ def _ensure_macro_exists(name: str) -> None:
     from keydaemon.export import install_preset
 
     path = install_preset(name)
-    click.echo(f"First run of built-in preset '{name}' - installed {path}")
+    click.echo(f"First use of built-in preset '{name}' - installed {path}")
     click.echo(f"Edit that file to customize; reset it with: keydaemon new {name} --from {name} --force")
 
 

@@ -71,3 +71,69 @@ def test_captured_clicks_replace_the_examples(macros, monkeypatch):
     assert result.exit_code == 0, result.output
     assert len(loader.load_macro("mine").actions) == 2  # move, then click
     assert "Remove the first #" not in (macros / "mine.toml").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# new --macros: bundle existing macros into a profile
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def bundle(macros, monkeypatch):
+    from keydaemon import export
+
+    monkeypatch.setattr(export, "macro_path", lambda name: macros / f"{name}.toml")
+    monkeypatch.setattr(loader, "macros_dir", lambda: macros)
+    return lambda *args: CliRunner().invoke(cli.main, ["new", *args])
+
+
+def test_macros_option_writes_a_profile(bundle):
+    result = bundle("team", "--macros", "heal, attack,heal")
+    assert result.exit_code == 0, result.output
+    assert loader.load_profile("team") == ["heal", "attack"]  # spaces and repeats dropped
+    assert "keydaemon run team" in result.output
+
+
+def test_macros_option_installs_a_builtin_preset(bundle, macros):
+    result = bundle("team", "--type", "profile", "--macros", "heal,autoclicker")
+    assert result.exit_code == 0, result.output
+    assert loader.load_macro("autoclicker").hotkey == "f6"
+
+
+def test_every_bad_name_is_reported_and_nothing_is_written(bundle, macros):
+    bundle("other_team", "--macros", "heal")
+    before = sorted(p.name for p in macros.iterdir())
+    result = bundle("team", "--macros", "heal,hael,other_team,team,autoclicker")
+    assert result.exit_code == 1
+    assert "No macro named 'hael'" in result.output
+    assert "'other_team' is a profile" in result.output
+    assert "'team' can't contain itself" in result.output
+    assert "Available: attack, heal, other_macro, autoclicker" in result.output
+    assert sorted(p.name for p in macros.iterdir()) == before
+
+
+@pytest.mark.parametrize("args", [
+    ["--macros", "heal", "--type", "loop"],
+    ["--macros", "heal", "--from", "autoclicker"],
+    ["--macros", " , "],
+])
+def test_macros_option_misuse_is_rejected(bundle, macros, args):
+    result = bundle("team", *args)
+    assert result.exit_code != 0
+    assert not (macros / "team.toml").exists()
+
+
+def test_profile_without_macros_option_still_gets_the_examples(bundle, macros):
+    assert bundle("team", "--type", "profile").exit_code == 0
+    assert loader.load_profile("team") == []
+    assert '# "macro_one"' in (macros / "team.toml").read_text(encoding="utf-8")
+
+
+def test_list_shows_what_each_profile_starts(bundle, macros, monkeypatch):
+    monkeypatch.setattr(cli, "pid_file", lambda name: macros / f"{name}.pid")
+    bundle("team", "--macros", "heal,attack")
+    bundle("blank", "--type", "profile")
+    (macros / "attack.toml").unlink()
+    result = CliRunner().invoke(cli.main, ["list"])
+    assert result.exit_code == 0, result.output
+    assert "team [profile: heal, attack (missing)]" in result.output
+    assert "blank [profile: empty]" in result.output
