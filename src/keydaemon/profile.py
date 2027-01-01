@@ -3,11 +3,13 @@ from __future__ import annotations
 import platform
 import sys
 import weakref
+from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeAlias
 
 from keydaemon._types import GLOBAL_KILL_KEY
 
 if TYPE_CHECKING:
+    from keydaemon.loader import LoadedMacro
     from keydaemon.runner import DaemonRunner, ExpandRunner
 
 _PROFILE_REGISTRY: weakref.WeakSet[Profile] = weakref.WeakSet()
@@ -25,14 +27,28 @@ class Profile:
         self,
         name: str = "default",
         exit_key: str | None = None,
+        on_macro_exit: Callable[[str], None] | None = None,
     ) -> None:
         self.name = name
         self._exit_key = exit_key
+        self._on_macro_exit = on_macro_exit  # told a macro's name when its exit key stops it
         self._runners: list[RunnerLike] = []
+        self._macro_exits: list[tuple[str, str, RunnerLike]] = []  # (key, macro name, runner)
         self._kill_listener = None
+        self.stopped_by: str | None = None  # "exit_key" or "kill_key" once one is pressed
 
-    def add_runner(self, runner: RunnerLike) -> None:
+    @property
+    def exit_key(self) -> str | None:
+        return self._exit_key
+
+    def add_runner(
+        self, runner: RunnerLike, name: str = "", exit_key: str | None = None
+    ) -> None:
+        """Add a runner. Its own `exit_key` stops only that runner; the profile's
+        exit key stops all of them."""
         self._runners.append(runner)
+        if exit_key:
+            self._macro_exits.append((_hotkey_str(exit_key), name, runner))
 
     def start(self) -> None:
         _check_macos_permissions()
@@ -58,22 +74,59 @@ class Profile:
         from pynput import keyboard
 
         def on_activate_global() -> None:
+            self.stopped_by = "kill_key"
             stop_all()
 
         def on_activate_exit() -> None:
+            self.stopped_by = "exit_key"
             self.stop()
 
-        hotkeys = {GLOBAL_KILL_KEY: on_activate_global}
+        # Macros sharing an exit key all stop on it. The profile's own key and the
+        # kill key go in last, so they win if a macro uses the same one.
+        by_key: dict[str, list[tuple[str, RunnerLike]]] = {}
+        for key, macro_name, runner in self._macro_exits:
+            by_key.setdefault(key, []).append((macro_name, runner))
+        hotkeys = {
+            key: (lambda targets=targets: self._stop_macros(targets))
+            for key, targets in by_key.items()
+        }
         if self._exit_key:
-            # Single printable chars (e.g. "p") don't use angle brackets in pynput.
-            # Special/function keys (e.g. "f6", "shift") do.
-            key_str = self._exit_key
-            if len(key_str) > 1 and not key_str.startswith("<"):
-                key_str = f"<{key_str}>"
-            hotkeys[key_str] = on_activate_exit
+            hotkeys[_hotkey_str(self._exit_key)] = on_activate_exit
+        hotkeys[GLOBAL_KILL_KEY] = on_activate_global
 
         self._kill_listener = keyboard.GlobalHotKeys(hotkeys)
         self._kill_listener.start()
+
+    def _stop_macros(self, targets: list[tuple[str, RunnerLike]]) -> None:
+        for name, runner in targets:
+            if runner._stopped:
+                continue  # already finished, or the key was pressed again
+            runner.stop()
+            if self._on_macro_exit is not None:
+                self._on_macro_exit(name)
+
+
+def _hotkey_str(key: str) -> str:
+    """A key name in the form pynput's GlobalHotKeys wants: single characters
+    (e.g. "p") stay bare, special and function keys (e.g. "f6") get brackets."""
+    return f"<{key}>" if len(key) > 1 and not key.startswith("<") else key
+
+
+def build_profile(
+    name: str, on_macro_exit: Callable[[str], None] | None = None
+) -> tuple[Profile, list[LoadedMacro]]:
+    """Load a profile TOML into a Profile that is ready to start, plus its macros.
+
+    Shared by the CLI and keydaemon.load() so the two can't drift.
+    """
+    from keydaemon.loader import load_macro, load_profile, profile_exit_key
+    from keydaemon.runner import make_runner
+
+    p = Profile(name=name, exit_key=profile_exit_key(name), on_macro_exit=on_macro_exit)
+    loaded = [load_macro(macro_name) for macro_name in load_profile(name)]
+    for lm in loaded:
+        p.add_runner(make_runner(lm), name=lm.name, exit_key=lm.exit_key)
+    return p, loaded
 
 
 def stop_all() -> None:

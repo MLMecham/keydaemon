@@ -314,6 +314,13 @@ def load_profile(name: str) -> list[str]:
     return data.get("macros", {}).get("run", [])
 
 
+def profile_exit_key(name: str) -> str | None:
+    """The key that stops every macro in a profile, if it sets one."""
+    exit_key = _read_toml(macro_path(name)).get("meta", {}).get("exit_key")
+    ensure_kill_key_unreachable([], exit_key=exit_key, name=name)
+    return exit_key
+
+
 def list_macros() -> list[str]:
     """Return all macro names (without .toml) in the macros directory."""
     d = macros_dir()

@@ -33,7 +33,7 @@ Macros *can* invoke kill semantics — through the front door, not by touching t
 
 | Action | Python | Scope |
 |---|---|---|
-| `exit_key = "f8"` | `.exit_key("f8")` | Real keypress stops this macro's profile |
+| `exit_key = "f8"` | `.exit_key("f8")` | Real keypress stops this macro. In a profile file, it stops every macro in the profile |
 | `stop:self` | `.stop_self()` | The macro stops its own runner and any children |
 | `stop:all` | `.kill_all()` | Everything in the process — same effect as the hardware combo |
 

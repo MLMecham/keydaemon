@@ -61,6 +61,22 @@ keydaemon capture my_macro --color      # hover + F9 to record pixel colors
 keydaemon enable my_macro / disable my_macro
 ```
 
+### Profiles
+
+A profile starts several macros at once:
+
+```toml
+[meta]
+name = "my_session"
+type = "profile"
+exit_key = "f11"           # optional: press to stop every macro in the profile
+
+[macros]
+run = ["autoclicker", "snippets"]
+```
+
+Each macro's own `exit_key` stops only that macro, and the rest keep running. If two macros share an exit key, it stops both. When the last one stops, the profile closes and says why.
+
 ## TOML anatomy
 
 ```toml

@@ -124,8 +124,8 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
         _run_detached(name)
         return
 
-    from keydaemon.loader import is_profile, load_macro, load_profile
-    from keydaemon.profile import Profile
+    from keydaemon.loader import is_profile, load_macro
+    from keydaemon.profile import Profile, build_profile
     from keydaemon.runner import make_runner
 
     def asked_to_stop() -> bool:
@@ -134,18 +134,19 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
     _ensure_macro_exists(name)
     click.echo(f"Emergency kill: {GLOBAL_KILL_KEY}  (or: keydaemon stop)")
 
-    if is_profile(name):
-        macro_names = load_profile(name)
-        p = Profile(name=name)
-        loaded = [load_macro(mname) for mname in macro_names]
-        for lm in loaded:
-            p.add_runner(make_runner(lm))
+    running_profile = is_profile(name)
+    if running_profile:
+        p, loaded = build_profile(
+            name, on_macro_exit=lambda macro: click.echo(f"Stopped '{macro}' (its exit key was pressed).")
+        )
         if asked_to_stop():
             return  # stopped while still loading: don't run a single step
         p.start()
-        click.echo(f"Running profile '{name}' with {len(macro_names)} macro(s). Ctrl+C to stop.")
+        click.echo(f"Running profile '{name}' with {len(loaded)} macro(s). Ctrl+C to stop.")
+        if p.exit_key:
+            click.echo(f"Press {_fmt_key(p.exit_key)} to stop everything.")
         for lm in loaded:
-            controls = _controls_line(lm)
+            controls = _controls_line(lm, in_profile=True)
             if controls:
                 click.echo(f"  {lm.name}: {controls}")
     else:
@@ -167,7 +168,18 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
             time.sleep(RUN_POLL)
     except KeyboardInterrupt:
         click.echo("\nStopping...")
+    else:
+        if running_profile and not asked_to_stop():
+            click.echo(_why_profile_closed(p, name))
     _shut_down(p)
+
+
+def _why_profile_closed(profile, name: str) -> str:
+    if profile.stopped_by == "exit_key":
+        return f"Profile '{name}' closed: {_fmt_key(profile.exit_key)} was pressed."
+    if profile.stopped_by == "kill_key":
+        return f"Profile '{name}' closed: the emergency kill keys were pressed."
+    return f"Profile '{name}' closed: all of its macros have stopped."
 
 
 def _shut_down(profile) -> None:
@@ -289,7 +301,7 @@ def _fmt_key(key: str) -> str:
     return "+".join(part.strip("<>").upper() for part in key.split("+"))
 
 
-def _controls_line(lm) -> str:
+def _controls_line(lm, in_profile: bool = False) -> str:
     """Describe a LoadedMacro's controls, derived from its actual bindings so
     the text can never disagree with what the keys really do."""
     parts: list[str] = []
@@ -309,7 +321,8 @@ def _controls_line(lm) -> str:
     elif lm.trigger_type != "expand":
         parts.append("Starts immediately.")
     if lm.exit_key:
-        parts.append(f"Press {_fmt_key(lm.exit_key)} to quit.")
+        what = "stop only this macro" if in_profile else "quit"
+        parts.append(f"Press {_fmt_key(lm.exit_key)} to {what}.")
     return " ".join(parts)
 
 
