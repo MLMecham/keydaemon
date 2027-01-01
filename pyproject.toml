@@ -7,6 +7,7 @@ name = "keydaemon"
 version = "0.1.0"
 description = "Background daemon for keyboard/mouse automation — for gamers and developers"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
     "pynput>=1.7.6",
@@ -21,6 +22,11 @@ authors = [
 maintainers = [
     { name = "MLMecham", email = "mechamit000@gmail.com" },
 ]
+
+[project.urls]
+Homepage = "https://mlmecham.github.io/keydeamon"
+Repository = "https://github.com/MLMecham/keydeamon"
+Changelog = "https://github.com/MLMecham/keydeamon/blob/main/CHANGELOG.md"
 
 [project.scripts]
 keydaemon = "keydaemon.cli:main"
