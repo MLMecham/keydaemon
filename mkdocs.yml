@@ -7,7 +7,7 @@ repo_name: MLMecham/keydeamon
 theme:
   name: material
   logo: assets/logos/KeyDaemon_NoBack.png
-  favicon: assets/logos/KeyDaemon_NoBack.png
+  favicon: assets/favicon.ico
   features:
     - navigation.tabs
     - navigation.top

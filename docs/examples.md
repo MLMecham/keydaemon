@@ -5,10 +5,13 @@ The workflow is always the same: **write it in Python, run it, and when you like
 ```python
 import keydaemon
 
-macro = keydaemon.macro().every(60).jitter(5).tap("space").loop()
-macro.run()             # try it right now
-macro.save("anti_afk")  # → keydaemon run anti_afk, from any terminal, forever
+macro = keydaemon.macro().every(60).jitter(5).tap("space").loop().exit_key("f8")
+macro.save("anti_afk")  # → keydaemon run anti_afk, from any terminal
+macro.run().join()      # try it right now; F8 quits
 ```
+
+!!! note "End scripts with `.join()`"
+    `.run()` starts the macro in the background and returns right away. **End your script with `.join()`**, or Python exits and takes the macro with it, possibly with a key still held down. On Windows, Ctrl+C can't interrupt `.join()`, so give looping macros an `exit_key`.
 
 ---
 
@@ -20,7 +23,7 @@ What makes an expansion different from other macros is the **trigger**: a loop s
 import keydaemon
 
 (keydaemon.macro()
-    .expand("///sig", "Mitchell Mecham | mechamit000@gmail.com")
+    .expand("///sig", "Your Name | you@example.com")
     .expand("///gg",  "good game, well played!")
     .expand("///brb", "be right back — grabbing food")
     .save("snippets"))
@@ -31,8 +34,9 @@ keydaemon run snippets --detach     # now it's a background service
 ```
 
 ```text
-Expansions armed: '///sig', '///gg', '///brb'.
-Running 'snippets'. Ctrl+C to stop.
+Running 'snippets' in background. PID: 12345
+Emergency kill: <ctrl>+<shift>+<alt>+<f12>  (or: keydaemon stop snippets)
+Logs: ...\keydaemon.log
 ```
 
 The saved TOML *is* your snippet list — one readable file, edit it any time:
@@ -42,7 +46,7 @@ The saved TOML *is* your snippet list — one readable file, edit it any time:
 type = "expand"
 
 [expansions]
-"///sig" = "Mitchell Mecham | mechamit000@gmail.com"
+"///sig" = "Your Name | you@example.com"
 "///gg"  = "good game, well played!"
 "///brb" = "be right back — grabbing food"
 ```
@@ -50,11 +54,11 @@ type = "expand"
 An expansion can also *run actions* instead of typing text — here, typing `///reload` erases itself and taps ++f5++:
 
 ```python
-keydaemon.macro().tap("f5").wait(0.2).expand("///reload").run().join()
+keydaemon.macro().tap("f5").wait(0.2).expand("///reload").exit_key("f8").run().join()
 ```
 
 !!! tip "Pattern rules"
-    Keep patterns lowercase — pressing a modifier key (like ++shift++) mid-pattern resets the match. And no pattern may appear inside any replacement in the bank (typing that replacement would re-trigger forever) — rejected at build time and at load time.
+    Keep patterns lowercase: pressing a modifier key (like ++shift++) mid-pattern resets the match. Don't start one pattern with another: with both `///s` and `///sig`, the shorter one always fires first. And no pattern may appear inside any replacement in the bank (typing that replacement would re-trigger forever), so that is rejected at build time and at load time.
 
 ## Autoclicker
 
@@ -104,7 +108,9 @@ import keydaemon
     .wait_for_color(120, 980, "#C0392B")   # blocks until pixel matches
     .release("shift")
     .kill_all()                            # bail out of ALL automation
-    .run())
+    .exit_key("f8")
+    .run()
+    .join())
 ```
 
 `.kill_all()` (TOML: `stop:all`) is the sanctioned macro-side version of the emergency kill — see [Safety](safety.md).
@@ -145,21 +151,21 @@ Each call reads the screen once and returns; nothing keeps running in the backgr
 import keydaemon
 
 (keydaemon.macro()
-    .move_to(430, 312).click().type("Mitchell")
-    .tap("tab").type("Mecham")
-    .tap("tab").type("mechamit000@gmail.com")
+    .move_to(430, 312).click().type("Jane")
+    .tap("tab").type("Doe")
+    .tap("tab").type("jane@example.com")
     .move_to(510, 640).click()             # submit
     .save("my_form"))                      # → keydaemon run my_form
 ```
 
-Don't type coordinates by hand — click through the form once with `keydaemon capture my_form` and the positions are recorded for you.
+Don't work out coordinates by hand. Run `keydaemon capture form_positions`, click each spot, and press ++esc++. Then copy the recorded `move_to` positions into your macro. Use a new name, because capture replaces any macro with the same one.
 
 ## Draw a flower
 
 [`examples/flower.py`](https://github.com/MLMecham/keydeamon/blob/main/examples/flower.py) drags the mouse through a rose curve (`r = R·|cos(kθ)|`) in any browser sketch app — petal count, size, and speed are config constants at the top of the file.
 
 ```bash
-uv run python examples/flower.py
+uv run python examples/flower.py   # from a clone of the repository
 ```
 
 ## Under the hood: what `.save()` writes
@@ -172,10 +178,9 @@ name = "signature"
 
 [trigger]
 type = "expand"
-pattern = "///sig"
 
-[behavior]
-replace = "Mitchell Mecham | mechamit000@gmail.com"
+[expansions]
+"///sig" = "Your Name | you@example.com"
 ```
 
 ## Compose macros with `.do()`

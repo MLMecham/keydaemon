@@ -7,12 +7,18 @@ keydaemon --help            # every command
 keydaemon <command> --help  # details for one
 ```
 
+To open the macros folder in PowerShell:
+
+```powershell
+explorer "$env:LOCALAPPDATA\keydaemon\keydaemon\macros"
+```
+
 ## Running things
 
 ```bash
 keydaemon run my_macro               # foreground — Ctrl+C to stop
 keydaemon run my_macro --detach      # background process
-keydaemon run minecraft              # a profile: starts all its macros together
+keydaemon run my_session             # a profile: starts all its macros together
 keydaemon run autoclicker            # a built-in preset (see below)
 ```
 
@@ -24,6 +30,8 @@ Autoclicker preset.
 Press F6 to start/stop. Press F8 to quit.
 Running 'autoclicker'. Ctrl+C to stop.
 ```
+
+A loop macro starts as soon as you run it, in whichever window is focused, so switch to the right window quickly or use a hotkey macro instead.
 
 !!! note "Known quirk: your last command reappears after you quit"
     keydaemon listens to keys but doesn't block them, so keys pressed while its terminal is focused also reach the terminal, which acts on them once keydaemon closes. In PowerShell, ++f8++ brings back your last command, so quitting with ++f8++ can leave it typed at the prompt. It doesn't run unless you press ++enter++; press ++esc++ to clear it. To avoid it, pick another `exit_key` or press it while a different window is focused. For the same reason, don't type commands into that terminal while keydaemon is running.
@@ -45,10 +53,12 @@ keydaemon new autoclicker --from autoclicker --force   # reset one to defaults
 ## Stopping and listing
 
 ```bash
-keydaemon list            # macros, profiles, [running, PID] status, presets
+keydaemon list            # macros, what each profile starts, what's running, presets
 keydaemon stop clicker    # stop one detached run
 keydaemon stop            # stop all detached runs
 ```
+
+`keydaemon stop` only reaches runs started with `--detach`. Stop a foreground run with its exit key, Ctrl+C in its terminal, or the emergency kill keys.
 
 Detached runs get one PID file each (`pids/<name>.pid`), so they coexist and stop independently. Starting the same name twice is refused. Stale PID files (process already gone) are cleaned automatically.
 
@@ -61,10 +71,16 @@ keydaemon new my_macro --type expand    # text expansion
 keydaemon new my_session --macros a,b   # profile: run several macros together
 keydaemon capture my_macro              # click-to-record mouse positions
 keydaemon capture my_macro --color      # hover + F9 to record pixel colors
-keydaemon enable my_macro / disable my_macro
 ```
 
 A new file lists every step you can use, commented out. Remove the first `#` on a line to use it.
+
+### Recording clicks
+
+`keydaemon capture my_macro` records where you left-click until you press ++esc++. Your clicks are real, so don't click Submit unless you mean it.
+
+!!! warning
+    Capture replaces any macro with the same name without asking. The file it writes waits for ++f6++ and then repeats until you press ++f6++ again. To run it once per press, set `mode = "once"` and `repeat = 1`.
 
 ### Profiles
 
@@ -113,7 +129,7 @@ type = "loop"              # loop | manual | expand | profile
 [behavior]
 every = 270                # seconds between runs
 jitter = 30                # ± random seconds (anti-detection)
-repeat = -1                # -1 = forever, N = run N times
+repeat = -1                # -1 = forever, N = run N times (left out: once)
 
 [actions]
 sequence = [
@@ -134,8 +150,27 @@ sequence = [
 | `click:left` / `click:left:2` | Click / double-click |
 | `move_to:500,300` / `move_to:500,300:smooth` | Absolute cursor move (±5 px jitter) |
 | `move_by:-50,0` | Relative move (drags, camera) |
-| `scroll:3` / `scroll:3:horizontal` | Scroll |
-| `wait_for_color:234,456:#3A7D44` / `...:#3A7D44:30` | Pause until a pixel matches (optional timeout) |
+| `scroll:3` / `scroll:-3` / `scroll:3:horizontal` | Scroll up / down / sideways |
+| `wait_for_color:234,456:#3A7D44` / `...:#3A7D44:30` | Pause until a pixel matches, checking once a second. With a timeout, the macro stops with an error if it never does |
 | `if_color:234,456:#3A7D44:then=heal:else=attack` | Check a pixel once, then run one of two saved macros (either side optional) |
 | `stop:self` / `stop:all` | The macro stops itself / everything ([safety](safety.md)) |
 | `do:other_macro` | Inline another macro's sequence (flattened at load, cycles rejected) |
+
+Colors match if red, green and blue are each within 10 (out of 255) of the one you gave.
+
+### Key names
+
+Letters, digits and symbols are written as themselves: `tap:w`, `tap:5`. Other keys have names, always in lowercase:
+
+| Keys | Names |
+|---|---|
+| Common | `space` `enter` `tab` `backspace` `delete` `esc` |
+| Held with others | `shift` `ctrl` `alt` `cmd` (the Windows key) |
+| Arrows and moving around | `up` `down` `left` `right` `home` `end` `page_up` `page_down` `insert` |
+| Function keys | `f1` to `f24` |
+| Locks | `caps_lock` `num_lock` `scroll_lock` |
+| Media | `media_play_pause` `media_next` `media_previous` `media_volume_up` `media_volume_down` `media_volume_mute` |
+
+In `press:` and `release:`, `left` and `right` mean the mouse buttons, not the arrow keys.
+
+For a `hotkey` or `exit_key` that combines keys, put the named ones in angle brackets: `hotkey = "<ctrl>+k"`.

@@ -54,7 +54,7 @@ Layer 3: OS integration                      ← future (via GUI)
 ## Storage: Folder of TOML Files
 
 Location is OS-appropriate via `platformdirs.user_data_dir("keydaemon")`:
-- **Windows:** `%APPDATA%\keydaemon`
+- **Windows:** `%LOCALAPPDATA%\keydaemon\keydaemon`
 - **macOS:** `~/Library/Application Support/keydaemon`
 - **Linux:** `~/.local/share/keydaemon`
 
@@ -123,7 +123,7 @@ type = "expand"
 [expansions]
 "///a"   = "Hello"
 "///b"   = "cool dudes only"
-"///sig" = "Mitchell Mecham | mechamit000@gmail.com"
+"///sig" = "Your Name | you@example.com"
 ```
 
 Single-pattern sugar (equivalent to a one-entry bank), and the action-firing
@@ -237,8 +237,8 @@ run = ["afk_jump", "autofill_a", "farm_sequence"]
 | `click:right` | Right click |
 | `press:left` | Hold mouse button |
 | `release:left` | Release mouse button |
-| `scroll:3` | Scroll down 3 wheel clicks |
-| `scroll:-3` | Scroll up 3 wheel clicks |
+| `scroll:3` | Scroll up 3 wheel clicks |
+| `scroll:-3` | Scroll down 3 wheel clicks |
 | `scroll:3:horizontal` | Horizontal scroll |
 
 `drag_to` is sugar — implemented as `move_to + press:left + move_to:smooth + release:left` under the hood, no separate action class needed.
