@@ -81,6 +81,7 @@ class _ProfileBuilder(MacroBuilder):
         self._profile_name = profile_name
 
     def run(self):  # type: ignore[override]
+        """Start every macro in the profile and return it. End a script with .run().join()."""
         from keydaemon.profile import build_profile
 
         p, _ = build_profile(self._profile_name)

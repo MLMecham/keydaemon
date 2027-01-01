@@ -106,3 +106,67 @@ def test_terminal_says_why_the_profile_closed(macros, monkeypatch, press, expect
     for line in expected:
         assert line in result.output
     assert result.output.count("closed:") == 1
+
+
+def test_profile_from_python_can_be_joined(macros):
+    macros(one=None, two=None)
+    p = keydaemon.load("team").run()
+    p.join(timeout=0.05)
+    assert p.is_running  # gave up waiting, stopped nothing
+    p.stop()
+    p.join(timeout=5)
+    assert not p.is_running
+
+
+# ---------------------------------------------------------------------------
+# enable / disable
+# ---------------------------------------------------------------------------
+
+def _cli(*args):
+    return CliRunner().invoke(cli.main, list(args))
+
+
+@pytest.mark.parametrize("name", ["one", "team"])
+@pytest.mark.parametrize("extra", [[], ["--detach"]])
+def test_disabled_macro_or_profile_will_not_run(macros, monkeypatch, name, extra):
+    macros(one=None)
+    monkeypatch.setattr(cli, "_run_detached", lambda name: pytest.fail("started anyway"))
+    assert _cli("disable", name).exit_code == 0
+    result = _cli("run", name, *extra)
+    assert result.exit_code == 1
+    assert f"keydaemon enable {name}" in result.output
+    assert _cli("enable", name).exit_code == 0
+    assert loader.is_enabled(name)
+
+
+def test_profile_skips_disabled_macros(macros):
+    macros(one=None, two=None)
+    _cli("disable", "one")
+    p, loaded = build_profile("team")
+    assert [lm.name for lm in loaded] == ["two"]
+    assert p.skipped == ["one"]
+
+
+def test_profile_with_everything_disabled_says_so(macros):
+    macros(one=None, two=None)
+    _cli("disable", "one")
+    _cli("disable", "two")
+    result = _cli("run", "team")
+    assert result.exit_code == 1
+    assert "every macro in 'team' is disabled: one, two" in result.output
+
+
+@pytest.mark.parametrize("text", [
+    '[meta]\nname = "a"\nenabled = true\n[actions]\nsequence = ["type:enabled = true"]\n',
+    '[meta]\nenabled=true  # on\n',
+    '[meta]\nname = "a"',
+    '[meta]',
+    '[actions]\nsequence = ["type:enabled = true"]\n',
+])
+def test_disable_changes_only_the_meta_setting(text):
+    tomllib = loader.tomllib
+    before, after = tomllib.loads(text), tomllib.loads(cli._with_enabled(text, False))
+    assert after["meta"].pop("enabled") is False
+    before.get("meta", {}).pop("enabled", None)
+    assert after.get("meta") == before.get("meta", {})
+    assert after.get("actions") == before.get("actions")

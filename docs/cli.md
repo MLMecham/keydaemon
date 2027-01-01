@@ -25,7 +25,7 @@ keydaemon run autoclicker            # a built-in preset (see below)
 Every run prints the macro's controls, derived from its **actual** bindings — edit `hotkey = "f6"` to `"f9"` in the TOML and the startup message says ++f9++ automatically:
 
 ```text
-Emergency kill: <ctrl>+<shift>+<alt>+<f12>  (or: keydaemon stop)
+Emergency kill: <ctrl>+<shift>+<alt>+<f12>
 Autoclicker preset.
 Press F6 to start/stop. Press F8 to quit.
 Running 'autoclicker'. Ctrl+C to stop.
@@ -56,9 +56,13 @@ keydaemon new autoclicker --from autoclicker --force   # reset one to defaults
 keydaemon list            # macros, what each profile starts, what's running, presets
 keydaemon stop clicker    # stop one detached run
 keydaemon stop            # stop all detached runs
+keydaemon disable clicker # keep a macro, but don't let it start
+keydaemon enable clicker  # let it start again
 ```
 
 `keydaemon stop` only reaches runs started with `--detach`. Stop a foreground run with its exit key, Ctrl+C in its terminal, or the emergency kill keys.
+
+A disabled macro or profile won't start with `keydaemon run`, and profiles skip it. Disabling doesn't stop one that is already running. Python scripts and `do:` steps can still use it.
 
 Detached runs get one PID file each (`pids/<name>.pid`), so they coexist and stop independently. Starting the same name twice is refused. Stale PID files (process already gone) are cleaned automatically.
 
@@ -71,6 +75,7 @@ keydaemon new my_macro --type expand    # text expansion
 keydaemon new my_session --macros a,b   # profile: run several macros together
 keydaemon capture my_macro              # click-to-record mouse positions
 keydaemon capture my_macro --color      # hover + F9 to record pixel colors
+keydaemon capture my_macro --force      # record again over an existing macro
 ```
 
 A new file lists every step you can use, commented out. Remove the first `#` on a line to use it.
@@ -79,8 +84,9 @@ A new file lists every step you can use, commented out. Remove the first `#` on 
 
 `keydaemon capture my_macro` records where you left-click until you press ++esc++. Your clicks are real, so don't click Submit unless you mean it.
 
-!!! warning
-    Capture replaces any macro with the same name without asking. The file it writes waits for ++f6++ and then repeats until you press ++f6++ again. To run it once per press, set `mode = "once"` and `repeat = 1`.
+If a macro with that name exists, capture refuses. Made a mistake? Run it again with `--force` to record over it.
+
+The file it writes plays your clicks once each time you press ++f6++. To repeat until you press ++f6++ again, set `repeat = -1`.
 
 ### Profiles
 

@@ -44,6 +44,18 @@
   macros you already have, and tells you if a name doesn't exist.
 - `keydaemon list` shows which macros each profile starts, and marks any whose
   file is missing.
+- Fixed: `keydaemon disable` had no effect. A disabled macro or profile now
+  won't start with `keydaemon run`, profiles skip it, and `keydaemon list` marks
+  it.
+- `keydaemon capture` no longer replaces an existing macro unless you add
+  `--force`, and what it records now plays once per press instead of repeating.
+- Fixed: smooth `move_by` ignored up and down movement.
+- Fixed: a macro in the middle of a long `wait:` didn't stop until the wait was
+  over. It now stops almost right away.
+- Fixed: a profile started from Python had no `.join()`, so
+  `keydaemon.load("my_session").run().join()` crashed.
+- The startup message no longer suggests `keydaemon stop` for runs it can't
+  reach.
 
 ## v0.1.0 (16/07/2026)
 

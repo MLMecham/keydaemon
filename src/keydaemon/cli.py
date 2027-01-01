@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -144,6 +145,8 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
     TOML files in the macros directory always win; a built-in preset of that
     name is installed as a TOML on first run so it can be edited like any macro.
     """
+    _ensure_macro_exists(name)
+    _refuse_if_disabled(name)
     if detach:
         _run_detached(name)
         return
@@ -155,8 +158,7 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
     def asked_to_stop() -> bool:
         return stop_file is not None and stop_file.exists()
 
-    _ensure_macro_exists(name)
-    click.echo(f"Emergency kill: {GLOBAL_KILL_KEY}  (or: keydaemon stop)")
+    click.echo(f"Emergency kill: {GLOBAL_KILL_KEY}")
 
     running_profile = is_profile(name)
     if running_profile:
@@ -169,6 +171,8 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
         click.echo(f"Running profile '{name}' with {len(loaded)} macro(s). Ctrl+C to stop.")
         if p.exit_key:
             click.echo(f"Press {_fmt_key(p.exit_key)} to stop everything.")
+        for skipped in p.skipped:
+            click.echo(f"  {skipped}: skipped, it's disabled. Turn it on with: keydaemon enable {skipped}")
         for lm in loaded:
             controls = _controls_line(lm, in_profile=True)
             if controls:
@@ -243,7 +247,7 @@ def stop(name: str | None) -> None:
 @main.command(name="list")
 def list_macros() -> None:
     """List all macros in the keydaemon data directory."""
-    from keydaemon.loader import list_macros, is_profile, load_profile
+    from keydaemon.loader import is_enabled, list_macros, is_profile, load_profile
     names = list_macros()
     if not names:
         click.echo(f"No macros in {macros_dir()} — only built-in presets:")
@@ -254,6 +258,8 @@ def list_macros() -> None:
                 m if macro_path(m).exists() else f"{m} (missing)" for m in load_profile(name)
             ]
             tag = f" [profile: {', '.join(members) or 'empty'}]"
+        if not is_enabled(name):
+            tag += " [disabled]"
         pid = _read_pid(pid_file(name))
         if pid is not None:
             if _pid_alive(pid):
@@ -316,8 +322,14 @@ def new(
 @main.command()
 @click.argument("name")
 @click.option("--color", "color_mode", is_flag=True, help="Record pixel color instead of click positions.")
-def capture(name: str, color_mode: bool) -> None:
+@click.option("--force", is_flag=True,
+              help="Replace an existing macro, e.g. to redo a recording.")
+def capture(name: str, color_mode: bool, force: bool) -> None:
     """Record mouse click positions or pixel colors into a macro file."""
+    path = macro_path(name)
+    if path.exists() and not force:  # before recording, so no clicks are wasted
+        click.echo(f"Error: {path} already exists (use --force to record over it).", err=True)
+        sys.exit(1)
     if color_mode:
         _capture_color(name)
     else:
@@ -327,14 +339,14 @@ def capture(name: str, color_mode: bool) -> None:
 @main.command()
 @click.argument("name")
 def enable(name: str) -> None:
-    """Set enabled = true in a macro file."""
+    """Let a disabled macro or profile run again."""
     _set_enabled(name, True)
 
 
 @main.command()
 @click.argument("name")
 def disable(name: str) -> None:
-    """Set enabled = false in a macro file."""
+    """Stop a macro or profile from being started, without deleting it."""
     _set_enabled(name, False)
 
 
@@ -426,8 +438,20 @@ def _ensure_macro_exists(name: str) -> None:
     click.echo(f"Edit that file to customize; reset it with: keydaemon new {name} --from {name} --force")
 
 
+def _refuse_if_disabled(name: str) -> None:
+    """Exit with an error if `name` is switched off, or is a profile whose macros all are."""
+    from keydaemon.loader import is_enabled, is_profile, load_profile
+
+    if not is_enabled(name):
+        click.echo(f"Error: '{name}' is disabled. Turn it on with: keydaemon enable {name}", err=True)
+        sys.exit(1)
+    members = load_profile(name) if is_profile(name) else []
+    if members and not any(is_enabled(m) for m in members):
+        click.echo(f"Error: every macro in '{name}' is disabled: {', '.join(members)}", err=True)
+        sys.exit(1)
+
+
 def _run_detached(name: str) -> None:
-    _ensure_macro_exists(name)
     pf = pid_file(name)
     existing = _read_pid(pf)
     if existing is not None and _pid_alive(existing):
@@ -545,6 +569,14 @@ def _finish_stop(pf: Path, name: str, deadline: float) -> None:
         _stop_file(pf).unlink(missing_ok=True)
 
 
+def _write_recording(path: Path, name: str, steps: list[str]) -> None:
+    """Save recorded steps as a hotkey macro that plays them once per press."""
+    content = MACRO_TEMPLATES["manual"].format(
+        name=name, steps="\n".join(f'    "{s}",' for s in steps)
+    )
+    path.write_text(content.replace("repeat = -1 ", "repeat = 1  "), encoding="utf-8")
+
+
 def _capture_clicks(name: str) -> None:
     from pynput.mouse import Listener, Button
     from pynput.keyboard import Listener as KBListener, Key
@@ -575,9 +607,7 @@ def _capture_clicks(name: str) -> None:
         return
 
     path = macro_path(name)
-    sequence_lines = "\n".join(f'    "{s}",' for s in recorded)
-    content = MACRO_TEMPLATES["manual"].format(name=name, steps=sequence_lines)
-    path.write_text(content, encoding="utf-8")
+    _write_recording(path, name, [str(s) for s in recorded])
     click.echo(f"Saved {len(recorded) // 2} click(s) to {path}")
 
 
@@ -607,12 +637,23 @@ def _capture_color(name: str) -> None:
         return
 
     path = macro_path(name)
-    sequence_lines = "\n".join(
-        f'    "wait_for_color:{x},{y}:{c}",' for x, y, c in recorded
-    )
-    content = MACRO_TEMPLATES["manual"].format(name=name, steps=sequence_lines)
-    path.write_text(content, encoding="utf-8")
+    _write_recording(path, name, [f"wait_for_color:{x},{y}:{c}" for x, y, c in recorded])
     click.echo(f"Saved {len(recorded)} color check(s) to {path}")
+
+
+def _with_enabled(text: str, value: bool) -> str:
+    """The macro file `text` with [meta] enabled set, and everything else untouched."""
+    line = f"enabled = {'true' if value else 'false'}"
+    header = re.search(r"^[ \t]*\[[ \t]*meta[ \t]*\].*$", text, re.M)
+    if header is None:
+        return f"[meta]\n{line}\n\n{text}"
+    before, rest = text[:header.end()], text[header.end():]
+    next_table = re.search(r"^[ \t]*\[", rest, re.M)
+    end = next_table.start() if next_table else len(rest)
+    meta, found = re.subn(
+        r"^([ \t]*)enabled[ \t]*=[ \t]*(?:true|false)", rf"\g<1>{line}", rest[:end], flags=re.M
+    )
+    return before + (meta if found else f"\n{line}{meta}") + rest[end:]
 
 
 def _set_enabled(name: str, value: bool) -> None:
@@ -621,11 +662,5 @@ def _set_enabled(name: str, value: bool) -> None:
         click.echo(f"Error: macro '{name}' not found.", err=True)
         sys.exit(1)
     text = path.read_text(encoding="utf-8")
-    val_str = "true" if value else "false"
-    opposite = "false" if value else "true"
-    if f"enabled = {opposite}" in text:
-        text = text.replace(f"enabled = {opposite}", f"enabled = {val_str}")
-    elif f"enabled = {val_str}" not in text:
-        text = text.replace("[meta]", f"[meta]\nenabled = {val_str}")
-    path.write_text(text, encoding="utf-8")
+    path.write_text(_with_enabled(text, value), encoding="utf-8")
     click.echo(f"{'Enabled' if value else 'Disabled'} '{name}'.")
