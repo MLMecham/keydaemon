@@ -21,6 +21,7 @@ from keydaemon.actions import (
     Action,
     ClickAction,
     DoAction,
+    IfColorAction,
     KillAllAction,
     MoveByAction,
     MoveToAction,
@@ -75,6 +76,13 @@ def _action_str(a: Action) -> str:
             raise ValueError("wait_for_color with non-default tolerance can't be expressed in TOML")
         s = f"wait_for_color:{a.x},{a.y}:{a.hex_color}"
         return s if a.timeout is None else f"{s}:{a.timeout}"
+    if isinstance(a, IfColorAction):
+        if a.tolerance != 10:
+            raise ValueError("if_color with non-default tolerance can't be expressed in TOML")
+        s = f"if_color:{a.x},{a.y}:{a.hex_color}"
+        if a.then:
+            s += f":then={a.then}"
+        return f"{s}:else={a.otherwise}" if a.otherwise else s
     if isinstance(a, SelfStopAction):
         return "stop:self"
     if isinstance(a, KillAllAction):

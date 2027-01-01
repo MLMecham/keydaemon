@@ -12,6 +12,15 @@
 - Fixed: `do:` targeting a profile declared via `[meta] type = "profile"`
   (rather than `[trigger]`) silently flattened to zero actions instead of
   being rejected.
+- `if_color:x,y:#hex:then=macro:else=macro` (Python: `.if_color(x, y, color,
+  then=, otherwise=)`): check a pixel once and run one of two saved macros.
+  Either side can be left out. Both are loaded up front, so missing macros and
+  cycles are reported before anything runs, and the kill-key guard checks every
+  path through them.
+- `keydaemon.screen.get_region(x, y, width, height)`: read a rectangle of the
+  screen in one grab, as a flat list of `(r, g, b)` pixels.
+- Fixed: macros on an interval could crash at random with `ValueError: sleep
+  length must be non-negative`.
 
 ## v0.1.0 (16/07/2026)
 

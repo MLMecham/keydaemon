@@ -14,8 +14,10 @@ so there is no path into a running macro that skips this check.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from keydaemon._types import GLOBAL_KILL_KEY
-from keydaemon.actions import Action, PressAction, ReleaseAction, TapAction
+from keydaemon.actions import Action, IfColorAction, PressAction, ReleaseAction, TapAction
 
 # Left/right variants count as the modifier itself — pynput's GlobalHotKeys
 # treats <ctrl> as matching either physical key, so the guard must too.
@@ -69,19 +71,35 @@ def ensure_kill_key_unreachable(
     1. Key bindings (hotkey / exit_key) that cover the whole kill combo.
     2. The action sequence: walks Press/Release/Tap tracking which keys are
        held, and rejects the moment all kill-combo keys would be down at once.
+       Both sides of every if_color are walked, whichever might run.
     """
     for label, binding in (("hotkey", hotkey), ("exit_key", exit_key)):
         if binding and _combo_keys(binding) >= _KILL_COMBO:
             _reject(name, f"binds its {label} to")
 
-    held: set[str] = set()
+    _walk(actions, {frozenset()}, name)
+
+
+def _walk(
+    actions: Iterable[Action], states: set[frozenset[str]], name: str
+) -> set[frozenset[str]]:
+    """Follow every path through `actions`, returning the possible held-key sets.
+
+    Only the combo's own keys are tracked, so branching can't blow up: there are
+    at most 2 ** len(_KILL_COMBO) distinct states however many if_colors exist.
+    """
     for action in actions:
-        if isinstance(action, PressAction):
-            held.add(_normalize_key(action.key))
-            if held >= _KILL_COMBO:
+        if isinstance(action, IfColorAction):
+            states = (
+                _walk(action.then_actions or (), states, name)
+                | _walk(action.otherwise_actions or (), states, name)
+            )
+        elif isinstance(action, (PressAction, TapAction)):
+            pressed = {held | ({_normalize_key(action.key)} & _KILL_COMBO) for held in states}
+            if _KILL_COMBO in pressed:
                 _reject(name, "presses every key of")
+            if isinstance(action, PressAction):
+                states = pressed
         elif isinstance(action, ReleaseAction):
-            held.discard(_normalize_key(action.key))
-        elif isinstance(action, TapAction):
-            if held | {_normalize_key(action.key)} >= _KILL_COMBO:
-                _reject(name, "presses every key of")
+            states = {held - {_normalize_key(action.key)} for held in states}
+    return states

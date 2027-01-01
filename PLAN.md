@@ -248,6 +248,7 @@ run = ["afk_jump", "autofill_a", "farm_sequence"]
 |---|---|
 | `wait_for_color:234,456:#3A7D44` | Pause sequence until pixel at (234,456) matches color |
 | `wait_for_color:234,456:#3A7D44:30` | Same, with 30 second timeout (raises if not met) |
+| `if_color:234,456:#3A7D44:then=heal:else=attack` | Check once, then run one of two saved macros (either side optional) |
 
 Implemented as `WaitForColorAction` — polls the pixel every 1 second, respects `stop_requested()` between checks, continues the sequence when the color matches. Uses `Pillow` (`PIL.ImageGrab.grab()`) for cross-platform pixel reading.
 
@@ -442,29 +443,33 @@ is refused), logs to `keydaemon.log`. Liveness probing on Windows uses ctypes
 
 ---
 
-## Future: v2 Conditional Branching
+## Roadmap
 
-- `if_color:x,y:#hex` → `then` / `else` in sequences
-- `repeat_until_color` with fallback actions while waiting
-- Builds on `screen.py` and existing dispatch table — no rework needed
-- Pairs with `stop:self` / `stop:all` for bail-out logic ("screen went red → kill everything")
+**Goal:** a light tool that reacts to the screen and is easy to make macros with. TOML is the saved format; Python is for logic.
 
-## Future: v2 Misc
+### Core
+- **Stage 0, housekeeping (hextol first, then keydaemon):** work on branches with pull requests, and run tests and ruff on GitHub.
+- Pushing a new version number to main publishes to PyPI with trusted publishing, then tags it. Try TestPyPI first.
+- Commit the scheduler fix, decide on `idea.txt`, and clean up `CONTRIBUTING.md`.
+- **Stage 1, fix and release (v1):** hextol gets a custom match threshold, `step` and `find_color`.
+- keydaemon: `load()` keeps hotkeys, text triggers leave the listener thread, and `keydaemon stop` releases held keys.
+- **Stage 2, see the screen:** faster reader with `mss`, display scaling fix, and matching through hextol.
+- Also find a color and click it, and window-relative positions with optional resize (Windows first).
+- **Stage 3, make decisions:** held keys tracked per macro, `restart`, timeout choices, and `if_color` with then/else.
+- Also a run log, `keydaemon check`, and `keydaemon status` (what is armed, on which key, and conflicts).
+- hextol adds `matches_across`.
+- **Stage 4, work together (v2):** named macros, watchers that stop or start others, an input lock with mouse return, and hold mode.
+- **Stage 5, GUI (v3):** dry run, drag and drop editor, recorder with typed text off by default, and starter templates.
 
-- Rich template files: paste-in sample scripts (or a generator command) with
-  useful constants at the top for one-spot editing — an expand template with a
-  `PREFIX = "///"` constant, a toggle template shaped like examples/autoclicker.py,
-  and condition templates once `if_color` lands.
-- `.do(builder, as_name=...)` — accept another MacroBuilder in `.do()` by
-  saving it as its own TOML first (name-based `.do()` shipped in v1; anonymous
-  builders have no TOML representation, so they'd have to be materialized).
-- `hold` hotkey mode (act while key held — needs key-release events; GlobalHotKeys only gives activate)
-- Graceful shutdown for detached processes: child polls a stop-sentinel file and
-  calls `stop_all()` (releasing held inputs); `keydaemon stop` escalates to
-  taskkill only on timeout
+### Suggested cut: everything below is optional
+Each stage is its own release, and nothing in Core may depend on it.
+- **Stage 6, polish:** only run in a focused app (starts fresh on return), undo for expansions, and date and clipboard snippets.
+- **Stage 7, sharing:** macro gallery that shows every step first, and start on boot with a tray icon.
+- **Stage 8, live view:** a dashboard and an MCP server, both thin layers over `status`, `check` and the run log.
+- The MCP is a separate optional install, read-only at first: it can see macros but not press keys.
 
-## Future: GUI App (separate project)
-
-- System tray (`pystray`), macro browser, visual editor
-- `start_on_boot` (Windows registry / macOS launchd)
-- Thin wrapper on top of `keydaemon` package
+### Unscheduled
+- keydaemon: controller triggers (reading only), image search, mouse resume, and Mac and Linux window support.
+- hextol: area changed, hue matching, circles, and a numpy fast path.
+- Not planned: password vaults and a mid-macro pause.
+- `.do(builder, as_name=...)`: accept another MacroBuilder by saving it as its own TOML first.

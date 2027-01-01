@@ -1,0 +1,16 @@
+I think a way to get a pixel from the screen, or get a rectangle from the screen would be useful
+There are two ways I think we can do this: cold and hot starting. Cold starting would be the defualt and
+it would handle the screen reading and then end. I am not sure if I should put this into the macro itself,
+or to have it stll spawn a subthread for it to not block anything. The warm start is for when you have a loop of 
+readings, or you need the read to happen really quickly. It will have a subthread waiting for your request 
+(a single pixel or a group of pixels) and return it quickly to the main thread. Perahps still blocking, but maybe
+it doesn't have to be. It will always shut down when the program shuts down so the user doens't really even need
+to manage it. The reason not to use warm is that it does increase the number of listeners on your computer. 
+1 or 2 isn't a big deal, but if you had like 10, it may start lagging a bit...
+
+The biggest hurdle is how to call a macro from another macro? The cold start should just use .do() as it is
+its own thing that does something real quick. But the warm ones would be running from the beginning. How to sync them?
+Does it just poll? A socket? I want it to not be too resource heavy, but it should be snappy.
+
+Do we limit how many hot starts a macro can have? How many can run at the same time? This may be prudent, but unecesary?
+Maybe we just warn them and let them be.

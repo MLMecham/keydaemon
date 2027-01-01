@@ -1,5 +1,5 @@
 from unittest.mock import MagicMock, patch
-from keydaemon.scheduler import run_scheduled
+from keydaemon.scheduler import _interruptible_sleep, run_scheduled
 from keydaemon._types import LOOP_FOREVER
 from keydaemon.actions import _SelfStop
 
@@ -60,4 +60,17 @@ def test_jitter_does_not_go_negative():
                       controller=_ctrl(), stop_requested=lambda: False)
     # sleep delay must be >= 0
     for call in mock_sleep.call_args_list:
+        assert call.args[0] >= 0
+
+
+def test_sleep_never_negative_when_clock_passes_deadline():
+    # Every clock read advances 15ms (Windows' monotonic step), so the deadline
+    # passes between consecutive reads. time.sleep() raises on negatives.
+    from itertools import count
+    clock = (n * 0.015 for n in count())
+    with patch("keydaemon.scheduler.time") as mock_time:
+        mock_time.monotonic.side_effect = lambda: next(clock)
+        _interruptible_sleep(0.02, lambda: False)
+    assert mock_time.sleep.called
+    for call in mock_time.sleep.call_args_list:
         assert call.args[0] >= 0

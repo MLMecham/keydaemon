@@ -109,6 +109,36 @@ import keydaemon
 
 `.kill_all()` (TOML: `stop:all`) is the sanctioned macro-side version of the emergency kill — see [Safety](safety.md).
 
+## Choose what to do from a color
+
+`.if_color()` checks a pixel once and runs one of two saved macros. Put it in a loop to keep checking:
+
+```python
+import keydaemon
+
+keydaemon.macro().tap("h").save("heal")
+keydaemon.macro().click().save("attack")
+
+(keydaemon.macro()
+    .if_color(120, 980, "#C0392B", then="heal", otherwise="attack")
+    .every(0.5).loop()
+    .exit_key("f8")
+    .save("fight"))                        # → keydaemon run fight
+```
+
+In TOML that line is `"if_color:120,980:#C0392B:then=heal:else=attack"`. Leave out either side to do nothing in that case. Branches follow the same rules as `.do()`: they are references, cycles are rejected, and a missing macro is reported before anything runs.
+
+## Read the screen from Python
+
+```python
+from keydaemon.screen import get_pixel_hex, get_region
+
+get_pixel_hex(120, 980)               # "#C0392B"
+get_region(100, 960, 40, 20)          # 800 (r, g, b) pixels, left to right, top to bottom
+```
+
+Each call reads the screen once and returns; nothing keeps running in the background.
+
 ## Form filler
 
 ```python

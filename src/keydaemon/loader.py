@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from keydaemon.actions import (
     Action,
     ClickAction,
     DoAction,
+    IfColorAction,
     KillAllAction,
     MoveByAction,
     MoveToAction,
@@ -85,6 +87,9 @@ def _parse_action(raw: str, source_path: Path, seen: set[str]) -> list[Action]:
         timeout = float(parts[3]) if len(parts) > 3 else None
         return [WaitForColorAction(x=x, y=y, hex_color=hex_color, timeout=timeout)]
 
+    if verb == "if_color":
+        return [_resolve_branches(_parse_if_color(raw, parts), source_path, seen)]
+
     if verb == "stop":
         if parts[1] == "self":
             return [SelfStopAction()]
@@ -96,6 +101,39 @@ def _parse_action(raw: str, source_path: Path, seen: set[str]) -> list[Action]:
         return _load_do(parts[1], source_path, seen)
 
     raise ValueError(f"Unknown action verb: {verb!r} in {raw!r}")
+
+
+def _parse_if_color(raw: str, parts: list[str]) -> IfColorAction:
+    """Parse 'if_color:x,y:#hex:then=macro:else=macro' (either branch optional)."""
+    branches: dict[str, str] = {}
+    for part in parts[3].split(":") if len(parts) > 3 else []:
+        side, _, name = part.partition("=")
+        side, name = side.strip(), name.strip()
+        if side not in ("then", "else") or not name or side in branches:
+            raise ValueError(
+                f"Bad if_color branch {part!r} in {raw!r} "
+                f"(expected then=macro_name and/or else=macro_name, once each)"
+            )
+        branches[side] = name
+    if not branches:
+        raise ValueError(f"if_color needs then=macro_name and/or else=macro_name: {raw!r}")
+    x, y = parts[1].split(",")
+    return IfColorAction(
+        x=int(x), y=int(y), hex_color=parts[2],
+        then=branches.get("then"), otherwise=branches.get("else"),
+    )
+
+
+def _resolve_branches(action: IfColorAction, source_path: Path, seen: set[str]) -> IfColorAction:
+    """Load both branches' actions, with the same cycle and profile checks as do:."""
+    def load(name: str | None) -> tuple[Action, ...]:
+        return tuple(_load_do(name, source_path, seen)) if name else ()
+
+    return replace(
+        action,
+        then_actions=load(action.then),
+        otherwise_actions=load(action.otherwise),
+    )
 
 
 def _load_do(name: str, source_path: Path, seen: set[str]) -> list[Action]:
@@ -118,7 +156,8 @@ def _load_do(name: str, source_path: Path, seen: set[str]) -> list[Action]:
 
 
 def resolve_do_actions(actions: list[Action]) -> list[Action]:
-    """Flatten DoAction refs (MacroBuilder.do) into the target macros' actions.
+    """Flatten DoAction refs (MacroBuilder.do) into the target macros' actions,
+    and load the branches of IfColorActions (MacroBuilder.if_color).
 
     Python twin of the TOML ``do:`` verb, resolved with the same machinery.
     Called at .run() time so the target's *current* TOML is read — editing the
@@ -129,6 +168,9 @@ def resolve_do_actions(actions: list[Action]) -> list[Action]:
     for action in actions:
         if isinstance(action, DoAction):
             resolved.extend(_load_do(action.name, macro_path(action.name), set()))
+        elif isinstance(action, IfColorAction):
+            path = macro_path(action.then or action.otherwise)
+            resolved.append(_resolve_branches(action, path, set()))
         else:
             resolved.append(action)
     return resolved
