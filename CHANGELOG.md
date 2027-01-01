@@ -2,7 +2,7 @@
 
 <!--next-version-placeholder-->
 
-## Unreleased
+## v0.2.1 (01/01/2027)
 
 - The emergency kill combo now works while an admin window such as Task Manager
   is focused. Before, Windows hid it from keydaemon there.
