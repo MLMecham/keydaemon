@@ -330,16 +330,30 @@ def new(
 @click.option("--color", "color_mode", is_flag=True, help="Record pixel color instead of click positions.")
 @click.option("--force", is_flag=True,
               help="Replace an existing macro, e.g. to redo a recording.")
-def capture(name: str, color_mode: bool, force: bool) -> None:
-    """Record mouse click positions or pixel colors into a macro file."""
+@click.option("--keys", is_flag=True, help="Record key presses too. They are saved as plain text.")
+@click.option("--stop-key", default=None, metavar="KEY",
+              help="Key that ends the recording (default: esc, or f10 with --keys).")
+@click.option("--pause", type=click.FloatRange(min=0), default=None, metavar="SECONDS",
+              help="Wait this long between inputs instead of as long as you did. 0 for no wait.")
+def capture(
+    name: str, color_mode: bool, force: bool, keys: bool, stop_key: str | None, pause: float | None
+) -> None:
+    """Record mouse clicks, key presses or pixel colors into a macro file."""
+    if color_mode and (keys or stop_key is not None or pause is not None):
+        raise click.UsageError("--color can't be used with --keys, --stop-key or --pause.")
     path = macro_path(name)
     if path.exists() and not force:  # before recording, so no clicks are wasted
         click.echo(f"Error: {path} already exists (use --force to record over it).", err=True)
         sys.exit(1)
     if color_mode:
         _capture_color(name)
-    else:
-        _capture_clicks(name)
+        return
+    from pynput.keyboard import Key
+
+    stop_key = (stop_key or ("f10" if keys else "esc")).lower()
+    if len(stop_key) > 1 and not hasattr(Key, stop_key):
+        raise click.UsageError(f"Unknown key for --stop-key: '{stop_key}'. Try one like f12.")
+    _capture_inputs(name, keys, stop_key, pause)
 
 
 @main.command()
@@ -575,46 +589,66 @@ def _finish_stop(pf: Path, name: str, deadline: float) -> None:
         _stop_file(pf).unlink(missing_ok=True)
 
 
+def _toml_string(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def _write_recording(path: Path, name: str, steps: list[str]) -> None:
     """Save recorded steps as a hotkey macro that plays them once per press."""
     content = MACRO_TEMPLATES["manual"].format(
-        name=name, steps="\n".join(f'    "{s}",' for s in steps)
+        name=name, steps="\n".join(f"    {_toml_string(s)}," for s in steps)
     )
     path.write_text(content.replace("repeat = -1 ", "repeat = 1  "), encoding="utf-8")
 
 
-def _capture_clicks(name: str) -> None:
-    from pynput.mouse import Listener, Button
-    from pynput.keyboard import Listener as KBListener, Key
+def _capture_inputs(name: str, keys: bool, stop_key: str, pause: float | None) -> None:
+    from pynput.keyboard import Listener as KBListener
+    from pynput.mouse import Button, Listener
 
-    recorded: list[str] = []
-    done = False
+    from keydaemon.recorder import Recorder, key_name
 
-    click.echo("Click positions to record. Press ESC when done.")
+    recorder = Recorder()
+
+    if keys:
+        click.echo(f"Recording clicks and keys. Press {_fmt_key(stop_key)} when done.")
+        click.echo("Everything you type is saved as plain text, so don't type passwords.")
+    else:
+        click.echo(f"Click positions to record. Press {_fmt_key(stop_key)} when done.")
 
     def on_click(x, y, button, pressed):
         if pressed and button == Button.left:
-            step = f"move_to:{x},{y}"
-            recorded.append(step)
-            recorded.append("click:left")
+            recorder.click(x, y)
             click.echo(f"  Recorded: click at ({x}, {y})")
 
-    def on_key(key):
-        nonlocal done
-        if key == Key.esc:
-            done = True
+    def on_press(key):
+        pressed = key_name(key, kl.canonical)
+        if pressed == stop_key:
             return False
+        if keys and pressed is None:
+            click.echo(f"  Can't record this key: {key}")
+        elif keys and recorder.key_down(pressed):
+            click.echo(f"  Recorded: {pressed}")
 
-    with Listener(on_click=on_click), KBListener(on_press=on_key) as kl:
+    def on_release(key):
+        released = key_name(key, kl.canonical)
+        if released is not None:
+            recorder.key_up(released)
+
+    kl = KBListener(on_press=on_press, on_release=on_release)
+    with Listener(on_click=on_click), kl:
         kl.join()
 
-    if not recorded:
+    steps = recorder.steps(pause)
+    if not steps:
         click.echo("Nothing recorded.")
         return
 
     path = macro_path(name)
-    _write_recording(path, name, [str(s) for s in recorded])
-    click.echo(f"Saved {len(recorded) // 2} click(s) to {path}")
+    _write_recording(path, name, steps)
+    what = f"{recorder.clicks} click(s)"
+    if keys:
+        what += f" and {recorder.keys} key press(es)"
+    click.echo(f"Saved {what} to {path}")
 
 
 def _capture_color(name: str) -> None:

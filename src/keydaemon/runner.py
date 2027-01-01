@@ -122,7 +122,7 @@ def _release_all_inputs(owner: object | None = None) -> None:
     untouched — injecting a spurious 'up' (a right-button-up especially) makes
     apps like the Ruffle Flash player open a context menu. A plain clicker holds
     nothing, so this is a no-op for it and no stray events are sent."""
-    from keydaemon.actions import _held_keys, _held_lock, _held_mouse_buttons
+    from keydaemon.actions import _held_keys, _held_lock, _held_mouse_buttons, _resolve_key
 
     with _held_lock:
         held_buttons = _give_up(_held_mouse_buttons, owner)
@@ -145,10 +145,8 @@ def _release_all_inputs(owner: object | None = None) -> None:
             from pynput.keyboard import Controller as KC, Key
             kc = KC()
             for name in held_keys:
-                # Same resolution as actions._resolve_key: named Key or raw char.
-                key = getattr(Key, name, None)
                 try:
-                    key = key if key is not None else name
+                    key = _resolve_key(name, Key)
                     _windows.let_go(lambda key=key: kc.release(key), name)
                 except Exception:
                     pass

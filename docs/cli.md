@@ -74,15 +74,25 @@ keydaemon new my_macro --type manual    # hotkey-armed macro
 keydaemon new my_macro --type expand    # text expansion
 keydaemon new my_session --macros a,b   # profile: run several macros together
 keydaemon capture my_macro              # click-to-record mouse positions
+keydaemon capture my_macro --keys       # record key presses too
 keydaemon capture my_macro --color      # hover + F9 to record pixel colors
 keydaemon capture my_macro --force      # record again over an existing macro
 ```
 
 A new file lists every step you can use, commented out. Remove the first `#` on a line to use it.
 
-### Recording clicks
+### Recording clicks and keys
 
 `keydaemon capture my_macro` records where you left-click until you press ++esc++. Your clicks are real, so don't click Submit unless you mean it.
+
+To record what you press as well, add `--keys`. ++f10++ then ends the recording, so that ++esc++ can be part of it. If you need ++f10++ itself, pick another key with `--stop-key f12`.
+
+!!! warning "Don't type passwords while recording keys"
+    Everything you type is saved in the macro file as plain text. That's why keys are only recorded when you ask for it.
+
+Your pauses are recorded too, so menus and slow programs get time to keep up. Pauses over 2 seconds are cut to 2, unless you're holding a key. To use the same pause everywhere instead, add `--pause 0.05`, or `--pause 0` for none. Programs that lag can miss inputs that come too fast.
+
+Only left clicks are recorded, and not drags, scrolling or other mouse movement.
 
 If a macro with that name exists, capture refuses. Made a mistake? Run it again with `--force` to record over it.
 
@@ -186,6 +196,6 @@ Letters, digits and symbols are written as themselves: `tap:w`, `tap:5`. Other k
 | Locks | `caps_lock` `num_lock` `scroll_lock` |
 | Media | `media_play_pause` `media_next` `media_previous` `media_volume_up` `media_volume_down` `media_volume_mute` |
 
-In `press:` and `release:`, `left` and `right` mean the mouse buttons, not the arrow keys.
+In `press:` and `release:`, `left` and `right` mean the mouse buttons. To hold an arrow key, use `arrow_left`, `arrow_right`, `arrow_up` or `arrow_down`.
 
 For a `hotkey` or `exit_key` that combines keys, put the named ones in angle brackets: `hotkey = "<ctrl>+k"`.
