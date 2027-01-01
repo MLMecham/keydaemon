@@ -101,12 +101,12 @@ start_on_boot = false
 [trigger]
 type = "manual"
 hotkey = "f6"      # press this key to start/stop the sequence
-mode = "toggle"    # "toggle" = press to start, press again to stop; "once" = fire once per press
+mode = "toggle"    # "toggle" = press to start, press again to stop; "once" = one run per press (set repeat = 1)
 
 [behavior]
-every = 0.1        # seconds between repeats (omit for a single pass)
+every = 0.1        # seconds between repeats
 jitter = 0.02      # ± random seconds
-repeat = -1        # -1 = loop until toggled off, N = run N times
+repeat = -1        # -1 = loop until toggled off, 1 = single pass, N = run N times
 
 [actions]
 sequence = [

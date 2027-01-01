@@ -7,13 +7,15 @@ Rose curve formula: r = RADIUS * |cos(k * theta)|
 Setup:
   1. Open a sketch/drawing app in the browser
   2. Run: uv run python examples/flower.py
-  3. Hover your cursor over the canvas — the flower centers there
+  3. Within 3 seconds, hover your cursor over the canvas: the flower centers there
   4. Press P to stop
 
-Adjust RADIUS, K, STEPS, and STEP_DELAY to taste.
+Adjust RADIUS, K, STEPS, and SPEED to taste.
 """
 
 import math
+import time
+
 import keydaemon
 from pynput.mouse import Controller as _Mouse
 
@@ -22,7 +24,7 @@ from pynput.mouse import Controller as _Mouse
 # ---------------------------------------------------------------------------
 
 RADIUS = 200  # petal size in pixels — how far each petal reaches from center
-K = 3  # number of petals × 2 (k=3 → 6 petals, k=2 → 4, k=4 → 8, k=5 → 10)
+K = 3  # half the number of petals (k=3 → 6 petals, k=2 → 4, k=4 → 8, k=5 → 10)
 STEPS = K * 200  # smoothness — scales automatically with petal count
 SPEED = 3  # 1 = slowest, 5 = fastest
 STEP_DELAY = [0.02, 0.01, 0.005, 0.002, 0.001][SPEED - 1]
@@ -31,6 +33,8 @@ STEP_DELAY = [0.02, 0.01, 0.005, 0.002, 0.001][SPEED - 1]
 # Build macro
 # ---------------------------------------------------------------------------
 
+print("Hover over the canvas: drawing starts in 3 seconds.")
+time.sleep(3)
 cx, cy = int(_Mouse().position[0]), int(_Mouse().position[1])
 
 # First point of the rose curve at theta=p0: (cx + RADIUS, cy)

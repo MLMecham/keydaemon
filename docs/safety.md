@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="../assets/logos/KeyDaemon_EvilEye.png" width="220" alt="The daemon's eyes are open">
-</p>
+![The daemon's eyes are open](assets/logos/KeyDaemon_EvilEye.png){ width="220" }
 
 # Safety & Kill Keys
 
@@ -55,12 +53,12 @@ keydaemon stop clicker    # stop one detached run by name
 ```
 
 ```python
-keydaemon.stop_all()      # Python: ordered teardown + backstop sweep
+keydaemon.stop_all()      # Python: every macro in this program
 ```
 
 ## No stuck keys, no stray events
 
-keydaemon tracks every input a macro is *holding* — mouse buttons **and** keyboard keys. Any stop path releases exactly those and nothing else, including anything another running macro is still holding:
+keydaemon tracks every input a macro is *holding*, both mouse buttons **and** keyboard keys. When a macro stops, it releases exactly what it was holding. Keys that another running macro still holds stay down:
 
 - `press("shift")` then stop → Shift is released. No more walking away while your character sneaks in a corner.
 - A plain clicker holds nothing → its stop injects **zero** events. (Releasing buttons that were never pressed is how you get mystery right-click menus popping open.)

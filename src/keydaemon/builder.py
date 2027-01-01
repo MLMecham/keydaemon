@@ -44,6 +44,7 @@ class MacroBuilder:
     # ------------------------------------------------------------------
 
     def every(self, seconds: float) -> MacroBuilder:
+        """Wait this many seconds between runs of the sequence. Combine with loop() or repeat()."""
         self._interval = seconds
         return self
 
@@ -59,18 +60,22 @@ class MacroBuilder:
         return self
 
     def jitter(self, seconds: float) -> MacroBuilder:
+        """Vary the wait between runs by up to this many seconds either way."""
         self._jitter = seconds
         return self
 
     def loop(self, times: int = LOOP_FOREVER) -> MacroBuilder:
+        """Repeat the sequence forever, or `times` times."""
         self._repeat_times = times
         return self
 
     def repeat(self, times: int) -> MacroBuilder:
+        """Repeat the sequence `times` times."""
         self._repeat_times = times
         return self
 
     def exit_key(self, key: str) -> MacroBuilder:
+        """Stop the macro for good when this key is pressed, for example "f8"."""
         self._exit_key = key
         return self
 
@@ -79,7 +84,8 @@ class MacroBuilder:
         Arm this macro behind a hotkey instead of running immediately.
 
         mode="toggle" (default): press the key to start the loop, press again to
-        stop it. mode="once": each press fires the loop a single time.
+        stop it. mode="once": each press runs the macro through its repeat count,
+        and presses are ignored until it finishes, so don't combine it with loop().
         The program stays alive between presses; use exit_key to quit entirely.
         """
         self._hotkey = key
@@ -127,26 +133,32 @@ class MacroBuilder:
     # ------------------------------------------------------------------
 
     def tap(self, key: str, duration: float | None = None) -> MacroBuilder:
+        """Press and let go of a key, holding it for `duration` seconds (default: a random 40-80 ms)."""
         self._actions.append(TapAction(key=key, duration=duration))
         return self
 
     def press(self, key: str) -> MacroBuilder:
+        """Hold down a key, or a mouse button ("left", "right", "middle"), until release()."""
         self._actions.append(PressAction(key=key))
         return self
 
     def release(self, key: str) -> MacroBuilder:
+        """Let go of a key or mouse button held by press()."""
         self._actions.append(ReleaseAction(key=key))
         return self
 
     def type(self, text: str) -> MacroBuilder:
+        """Type some text."""
         self._actions.append(TypeAction(text=text))
         return self
 
     def wait(self, seconds: float) -> MacroBuilder:
+        """Pause before the next step."""
         self._actions.append(WaitAction(seconds=seconds))
         return self
 
     def sequence(self, keys: list[str]) -> MacroBuilder:
+        """Tap several keys in order."""
         for key in keys:
             self.tap(key)
         return self
@@ -156,18 +168,22 @@ class MacroBuilder:
     # ------------------------------------------------------------------
 
     def move_to(self, x: int, y: int, smooth: bool = False, jitter: bool = True) -> MacroBuilder:
+        """Move the mouse to a spot on the screen. `jitter` lands within 5 pixels of it."""
         self._actions.append(MoveToAction(x=x, y=y, smooth=smooth, jitter=jitter))
         return self
 
     def move_by(self, dx: int, dy: int, smooth: bool = False, jitter: bool = True) -> MacroBuilder:
+        """Move the mouse from where it is now. Works for drags while a button is held."""
         self._actions.append(MoveByAction(dx=dx, dy=dy, smooth=smooth, jitter=jitter))
         return self
 
     def click(self, button: str = "left", count: int = 1) -> MacroBuilder:
+        """Click where the mouse is. count=2 double-clicks."""
         self._actions.append(ClickAction(button=button, count=count))
         return self
 
     def scroll(self, amount: int, horizontal: bool = False) -> MacroBuilder:
+        """Scroll up by `amount` wheel clicks, or down if it is negative."""
         self._actions.append(ScrollAction(amount=amount, horizontal=horizontal))
         return self
 
@@ -191,6 +207,11 @@ class MacroBuilder:
         timeout: float | None = None,
         tolerance: int = 10,
     ) -> MacroBuilder:
+        """Wait until a pixel matches a color, checking once a second.
+
+        Red, green and blue must each be within `tolerance` (0-255). If `timeout`
+        seconds pass first, the macro stops with an error.
+        """
         self._actions.append(
             WaitForColorAction(x=x, y=y, hex_color=hex_color, timeout=timeout, tolerance=tolerance)
         )
@@ -256,6 +277,11 @@ class MacroBuilder:
     # ------------------------------------------------------------------
 
     def run(self) -> DaemonRunner | HotkeyRunner | ExpandRunner:
+        """Start the macro in the background and return its runner.
+
+        End a script with ``.run().join()``: when Python exits, the macro dies with
+        it, possibly with a key still held down.
+        """
         from keydaemon.guard import ensure_kill_key_unreachable
         from keydaemon.loader import resolve_do_actions
         from keydaemon.runner import DaemonRunner, ExpandRunner, HotkeyRunner
