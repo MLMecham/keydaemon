@@ -2,8 +2,12 @@
 
 <!--next-version-placeholder-->
 
-## Unreleased
+## v0.3.0 (01/01/2027)
 
+- **Changed: positions are now real screen pixels everywhere.** If your display
+  scaling isn't 100%, positions you worked out yourself or got from
+  `capture --color` will land somewhere else, and `move_by` distances are
+  shorter. Record them again. Nothing changes at 100% scaling.
 - `keydaemon capture --keys` records key presses as well as clicks. F10 ends the
   recording instead of Esc; `--stop-key` picks another key.
 - `keydaemon capture` now records your pauses, and double-clicks as
@@ -13,10 +17,6 @@
 - `keydaemon run` says when a hotkey macro starts, finishes or is stopped.
 - `press:arrow_left` (and `arrow_right`, `arrow_up`, `arrow_down`) can hold an
   arrow key. `press:left` is the mouse button.
-- **Changed: positions are now real screen pixels everywhere.** If your display
-  scaling isn't 100%, positions you worked out yourself or got from
-  `capture --color` will land somewhere else, and `move_by` distances are
-  shorter. Record them again. Nothing changes at 100% scaling.
 - Fixed: with display scaling on, color checks looked at a different spot than
   the one you pointed at, and recorded clicks played back in the wrong place.
 - Fixed: color checks on a second monitor always saw black.
