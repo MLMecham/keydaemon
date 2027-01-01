@@ -60,7 +60,7 @@ keydaemon.stop_all()      # Python: ordered teardown + backstop sweep
 
 ## No stuck keys, no stray events
 
-keydaemon tracks every input a macro is *holding* — mouse buttons **and** keyboard keys. Any stop path releases exactly those and nothing else:
+keydaemon tracks every input a macro is *holding* — mouse buttons **and** keyboard keys. Any stop path releases exactly those and nothing else, including anything another running macro is still holding:
 
 - `press("shift")` then stop → Shift is released. No more walking away while your character sneaks in a corner.
 - A plain clicker holds nothing → its stop injects **zero** events. (Releasing buttons that were never pressed is how you get mystery right-click menus popping open.)

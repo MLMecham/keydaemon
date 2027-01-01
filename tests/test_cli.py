@@ -400,12 +400,12 @@ def test_shut_down_releases_a_press_that_lands_after_the_sweep(monkeypatch):
         actions._held_keys.clear()
     keyboard = MagicMock()
     monkeypatch.setattr("pynput.keyboard.Controller", lambda: keyboard)
-    monkeypatch.setattr(profile, "stop_all", lambda: actions._held_keys.add("a"))
+    monkeypatch.setattr(profile, "stop_all", lambda: actions._held_keys.update(a={object()}))
 
     cli._shut_down(_IdleProfile())
 
     keyboard.release.assert_called_once()
-    assert actions._held_keys == set()
+    assert actions._held_keys == {}
 
 
 def test_shut_down_waits_for_a_macro_thread_to_finish_its_step():

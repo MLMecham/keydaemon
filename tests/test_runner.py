@@ -1,4 +1,5 @@
 import sys
+import threading
 import types
 from unittest.mock import MagicMock, patch
 
@@ -86,7 +87,7 @@ def test_release_all_inputs_releases_only_held_button():
 
     with _held_lock:
         _held_mouse_buttons.clear()
-        _held_mouse_buttons.add("left")
+        _held_mouse_buttons["left"] = {object()}
     runner._release_all_inputs()
     assert "left" not in _held_mouse_buttons  # released and cleared
 
@@ -254,7 +255,7 @@ def test_self_stop_action_stops_runner_and_releases_inputs():
     assert not r.is_running
     assert r._stopped  # full runner stop, not just a dead thread
     with actions_mod._held_lock:
-        assert actions_mod._held_mouse_buttons == set()  # held button was released
+        assert actions_mod._held_mouse_buttons == {}  # held button was released
 
 
 def test_finite_run_auto_stops_runner():
@@ -284,12 +285,12 @@ def test_release_all_inputs_releases_only_held_key():
 
     with _held_lock:
         _held_keys.clear()
-        _held_keys.add("shift")
+        _held_keys["shift"] = {object()}
     with patch("pynput.keyboard.Controller") as MockController:
         runner._release_all_inputs()
         MockController.return_value.release.assert_called_once()
     with _held_lock:
-        assert _held_keys == set()  # released and cleared
+        assert _held_keys == {}  # released and cleared
 
 
 def test_stop_releases_held_keyboard_key():
@@ -315,7 +316,95 @@ def test_stop_releases_held_keyboard_key():
         time.sleep(0.01)
     r.stop()
     with actions_mod._held_lock:
-        assert actions_mod._held_keys == set()  # shift released on stop
+        assert actions_mod._held_keys == {}  # shift released on stop
+
+
+@pytest.fixture
+def keys(monkeypatch):
+    """What keydaemon has pressed and not let go of, across every controller."""
+    from keydaemon import actions, runner
+
+    down = set()
+
+    def controller():
+        ctrl = MagicMock()
+        ctrl.Key = ctrl.Button = object()  # nothing is a named key
+        ctrl.keyboard.press.side_effect = down.add
+        ctrl.keyboard.release.side_effect = down.discard
+        return ctrl
+
+    monkeypatch.setattr(runner, "_make_controller", controller)
+    monkeypatch.setattr("pynput.keyboard.Key", types.SimpleNamespace(backspace="backspace"))
+    monkeypatch.setattr("pynput.keyboard.Controller", lambda: controller().keyboard)
+    actions._held_keys.clear()
+    yield down
+    actions._held_keys.clear()
+
+
+def _holding(*names):
+    """A started macro that presses `names` and then idles."""
+    from keydaemon.actions import PressAction, WaitAction
+    from keydaemon.runner import DaemonRunner
+
+    armed = threading.Event()
+    ready = MagicMock()
+    ready.execute.side_effect = lambda *a: armed.set()
+    r = DaemonRunner([*(PressAction(key=n) for n in names), ready, WaitAction(0)],
+                     interval=60, repeat_times=-1)
+    r.start()
+    assert armed.wait(2)
+    return r
+
+
+def test_stopping_one_macro_leaves_the_others_keys_down(keys):
+    clicker, walker = _holding("x"), _holding("w")
+    clicker.stop()
+    assert keys == {"w"}
+    walker.stop()
+    assert keys == set()
+
+
+def test_shared_key_goes_up_with_its_last_holder(keys):
+    first, second = _holding("w"), _holding("w")
+    first.stop()
+    assert keys == {"w"}
+    second.stop()
+    assert keys == set()
+
+
+def test_stop_all_releases_every_macros_keys(keys):
+    _runners = [_holding("x"), _holding("w")]  # keep references: the registry is weak
+    stop_all_runners()
+    assert keys == set()
+
+
+def test_press_landing_after_the_stop_is_released(keys):
+    from keydaemon.actions import PressAction
+    from keydaemon.runner import DaemonRunner
+
+    class StoppedJustBeforePressing:
+        def execute(self, ctrl, stop_requested):
+            r.stop()
+            PressAction(key="w").execute(ctrl)
+
+    r = DaemonRunner([StoppedJustBeforePressing()], interval=None, repeat_times=1)
+    r.start()
+    r.join(2)
+    assert keys == set()
+
+
+def test_expand_macro_releases_what_it_holds_on_stop(keys):
+    from keydaemon.actions import PressAction
+    from keydaemon.runner import ExpandRunner
+
+    r = ExpandRunner(pattern="z", actions=[PressAction(key="w")])
+    sys.modules["pynput.keyboard"].Listener.reset_mock()
+    r.start()
+    on_press = sys.modules["pynput.keyboard"].Listener.call_args.kwargs["on_press"]
+    on_press(types.SimpleNamespace(char="z"))
+    assert keys == {"w"}
+    r.stop()
+    assert keys == set()
 
 
 # ---------------------------------------------------------------------------

@@ -45,15 +45,14 @@ def _resolve_button(name: str, Button: object) -> object:
 # Flash player open their right-click context menu. A plain clicker holds
 # nothing, so its stop must release nothing.
 #
-# Both sets are process-global, shared by every runner: any runner's stop sweeps
-# everything currently held. On a race (one thread pressing while another
-# releases-all) the releaser wins — the sets are snapshotted and cleared under
-# the lock; a press that lands after the snapshot stays tracked and is released
-# by the next stop. Taps are NOT tracked: a tap always completes its own
+# Each input maps to who is holding it: the controllers that pressed it (every
+# runner has its own). A runner's stop gives up only its own holds, and an input
+# goes up once nobody holds it, so stopping one macro leaves the others' keys
+# alone. An explicit release: always lets go, whoever pressed. Taps are NOT tracked: a tap always completes its own
 # press→release on its thread, so releasing it from the stop path would inject
 # exactly the kind of spurious key-up this mechanism exists to avoid.
-_held_mouse_buttons: set[str] = set()
-_held_keys: set[str] = set()
+_held_mouse_buttons: dict[str, set[object]] = {}
+_held_keys: dict[str, set[object]] = {}
 _held_lock = threading.Lock()
 
 
@@ -87,11 +86,11 @@ class PressAction:
             btn = _resolve_button(self.key, ctrl.Button)
             ctrl.mouse.press(btn)
             with _held_lock:
-                _held_mouse_buttons.add(self.key)
+                _held_mouse_buttons.setdefault(self.key, set()).add(ctrl)
         else:
             ctrl.keyboard.press(_resolve_key(self.key, ctrl.Key))
             with _held_lock:
-                _held_keys.add(self.key)
+                _held_keys.setdefault(self.key, set()).add(ctrl)
 
 
 @dataclass(frozen=True)
@@ -103,11 +102,11 @@ class ReleaseAction:
             btn = _resolve_button(self.key, ctrl.Button)
             ctrl.mouse.release(btn)
             with _held_lock:
-                _held_mouse_buttons.discard(self.key)
+                _held_mouse_buttons.pop(self.key, None)
         else:
             ctrl.keyboard.release(_resolve_key(self.key, ctrl.Key))
             with _held_lock:
-                _held_keys.discard(self.key)
+                _held_keys.pop(self.key, None)
 
 
 @dataclass(frozen=True)

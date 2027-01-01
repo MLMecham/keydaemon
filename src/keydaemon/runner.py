@@ -97,19 +97,33 @@ def _make_controller() -> object:
     return _Ctrl()
 
 
-def _release_all_inputs() -> None:
+def _give_up(held: dict[str, set[object]], owner: object | None) -> list[str]:
+    """Drop `owner`'s holds (None: everyone's) and return the inputs nobody holds
+    any more. Call with _held_lock held."""
+    free = []
+    for name, owners in list(held.items()):
+        if owner is None:
+            owners.clear()
+        elif owner in owners:
+            owners.remove(owner)
+        if not owners:
+            del held[name]
+            free.append(name)
+    return free
+
+
+def _release_all_inputs(owner: object | None = None) -> None:
     """Release only the mouse buttons and keyboard keys currently held, to
-    prevent stuck inputs after a stop. Inputs that were never pressed are left
+    prevent stuck inputs after a stop. With `owner` (a runner's controller), only
+    what that runner holds and no other runner is holding too. Inputs that were never pressed are left
     untouched — injecting a spurious 'up' (a right-button-up especially) makes
     apps like the Ruffle Flash player open a context menu. A plain clicker holds
     nothing, so this is a no-op for it and no stray events are sent."""
     from keydaemon.actions import _held_keys, _held_lock, _held_mouse_buttons
 
     with _held_lock:
-        held_buttons = list(_held_mouse_buttons)
-        held_keys = list(_held_keys)
-        _held_mouse_buttons.clear()
-        _held_keys.clear()
+        held_buttons = _give_up(_held_mouse_buttons, owner)
+        held_keys = _give_up(_held_keys, owner)
     if held_buttons:
         try:
             from pynput.mouse import Controller as MC, Button
@@ -154,9 +168,10 @@ class DaemonRunner(Runner):
         self._jitter = jitter
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._ctrl: object | None = None
 
     def start(self) -> None:
-        ctrl = _make_controller()
+        ctrl = self._ctrl = _make_controller()
 
         def _run() -> None:
             try:
@@ -174,6 +189,9 @@ class DaemonRunner(Runner):
                 # held inputs. stop() is idempotent and join-free, so calling
                 # it from our own thread is safe.
                 self.stop()
+                # If someone else stopped us mid-press, that press landed after
+                # their sweep. Nothing can press after this point.
+                _release_all_inputs(ctrl)
 
         self._thread = threading.Thread(
             target=_run,
@@ -184,7 +202,8 @@ class DaemonRunner(Runner):
 
     def _stop_self(self) -> None:
         self._stop_event.set()
-        _release_all_inputs()
+        if self._ctrl is not None:
+            _release_all_inputs(self._ctrl)
 
     def join(self, timeout: float | None = None) -> None:
         if self._thread is not None:
@@ -334,6 +353,7 @@ class ExpandRunner(Runner):
         self._actions = actions or []
         self._buffer: list[str] = []
         self._listener = None
+        self._ctrl: object | None = None  # made on the first action-pattern match
         self._stop_event = threading.Event()
 
     def _patterns(self) -> list[str]:
@@ -377,7 +397,9 @@ class ExpandRunner(Runner):
                 if replacement is not None:
                     kb.type(replacement)
                 else:
-                    ctrl = _make_controller()
+                    if self._ctrl is None:
+                        self._ctrl = _make_controller()
+                    ctrl = self._ctrl
                     from keydaemon.actions import _SelfStop
                     for action in self._actions:
                         if self._stop_event.is_set():
@@ -390,6 +412,8 @@ class ExpandRunner(Runner):
                             # listener from its own callback.
                             self.stop()
                             return
+                    if self._stop_event.is_set():
+                        _release_all_inputs(ctrl)  # a press may have landed after the stop
                 return
 
         self._listener = Listener(on_press=on_press)
@@ -397,6 +421,8 @@ class ExpandRunner(Runner):
 
     def _stop_self(self) -> None:
         self._stop_event.set()
+        if self._ctrl is not None:
+            _release_all_inputs(self._ctrl)
         if self._listener is not None:
             try:
                 self._listener.stop()  # type: ignore[union-attr]
