@@ -456,7 +456,7 @@ is refused), logs to `keydaemon.log`. Liveness probing on Windows uses ctypes
 - keydaemon: `load()` keeps hotkeys, text triggers leave the listener thread, and `keydaemon stop` releases held keys.
 - **Stage 2, see the screen:** faster reader with `mss`, display scaling fix, and matching through hextol.
 - Also find a color and click it, and window-relative positions with optional resize (Windows first).
-- **Stage 3, make decisions:** held keys tracked per macro, `restart`, timeout choices, and `if_color` with then/else.
+- **Stage 3, make decisions:** `restart`, timeout choices, and `if_color` with then/else.
 - Also a run log, `keydaemon check`, and `keydaemon status` (what is armed, on which key, and conflicts).
 - hextol adds `matches_across`.
 - **Stage 4, work together (v2):** named macros, watchers that stop or start others, an input lock with mouse return, and hold mode.

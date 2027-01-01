@@ -32,6 +32,8 @@
   terminal says which macro was stopped and why the profile closed.
 - Long taps (`tap:w:5`) now let go within half a second of a stop instead of
   holding for the full time.
+- Fixed: stopping one macro, or toggling it off, also let go of keys and mouse
+  buttons that other macros were holding. Each macro now releases only its own.
 
 ## v0.1.0 (16/07/2026)
 
