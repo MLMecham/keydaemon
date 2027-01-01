@@ -1,3 +1,5 @@
+import threading
+import time
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -86,9 +88,27 @@ def test_type_action():
 
 def test_wait_action_sleeps():
     ctrl = _ctrl()
-    with patch("keydaemon.actions.time.sleep") as mock_sleep:
-        WaitAction(seconds=1.5).execute(ctrl)
-    mock_sleep.assert_called_once_with(1.5)
+    start = time.monotonic()
+    WaitAction(seconds=0.2).execute(ctrl)
+    assert 0.19 <= time.monotonic() - start < 2
+
+
+def test_long_wait_ends_soon_after_a_stop():
+    stop = threading.Event()
+    threading.Timer(0.1, stop.set).start()
+    start = time.monotonic()
+    WaitAction(seconds=60).execute(_ctrl(), stop.is_set)
+    assert time.monotonic() - start < 2
+
+
+@pytest.mark.parametrize("dx, dy", [(50, 100), (-30, 7), (0, -80)])
+def test_smooth_move_by_covers_both_directions_exactly(dx, dy):
+    ctrl = _ctrl()
+    with patch("keydaemon.actions.time.sleep"):
+        MoveByAction(dx=dx, dy=dy, smooth=True, jitter=False).execute(ctrl)
+    moves = [c.args for c in ctrl.mouse.move.call_args_list]
+    assert (sum(x for x, _ in moves), sum(y for _, y in moves)) == (dx, dy)
+    assert len(moves) > 5  # gradual, not one jump
 
 
 def test_click_action():

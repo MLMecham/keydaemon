@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import platform
 import sys
+import time
 import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeAlias
@@ -35,6 +36,7 @@ class Profile:
         self._runners: list[RunnerLike] = []
         self._macro_exits: list[tuple[str, str, RunnerLike]] = []  # (key, macro name, runner)
         self._kill_listener = None
+        self.skipped: list[str] = []  # macros left out because they are disabled
         self.stopped_by: str | None = None  # "exit_key" or "kill_key" once one is pressed
 
     @property
@@ -65,6 +67,12 @@ class Profile:
                 self._kill_listener.stop()
             except Exception:
                 pass
+
+    def join(self, timeout: float | None = None) -> None:
+        """Wait until every macro has stopped, or until `timeout` seconds pass."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        for runner in self._runners:
+            runner.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
 
     @property
     def is_running(self) -> bool:
@@ -117,13 +125,19 @@ def build_profile(
 ) -> tuple[Profile, list[LoadedMacro]]:
     """Load a profile TOML into a Profile that is ready to start, plus its macros.
 
+    Disabled macros are left out and listed in the profile's `skipped`.
     Shared by the CLI and keydaemon.load() so the two can't drift.
     """
-    from keydaemon.loader import load_macro, load_profile, profile_exit_key
+    from keydaemon.loader import is_enabled, load_macro, load_profile, profile_exit_key
     from keydaemon.runner import make_runner
 
     p = Profile(name=name, exit_key=profile_exit_key(name), on_macro_exit=on_macro_exit)
-    loaded = [load_macro(macro_name) for macro_name in load_profile(name)]
+    loaded = []
+    for macro_name in load_profile(name):
+        if is_enabled(macro_name):
+            loaded.append(load_macro(macro_name))
+        else:
+            p.skipped.append(macro_name)
     for lm in loaded:
         p.add_runner(make_runner(lm), name=lm.name, exit_key=lm.exit_key)
     return p, loaded

@@ -58,7 +58,9 @@ def test_expand_file_pattern_runs_its_steps_once_uncommented(macros):
     assert len(lm.actions) == 1
 
 
-def test_captured_clicks_replace_the_examples(macros, monkeypatch):
+@pytest.fixture
+def one_click(monkeypatch):
+    """Make `capture` see one left-click at 10,20, then finish."""
     left = object()
 
     def mouse_listener(on_click):
@@ -67,10 +69,31 @@ def test_captured_clicks_replace_the_examples(macros, monkeypatch):
 
     monkeypatch.setattr("pynput.mouse.Button", SimpleNamespace(left=left))
     monkeypatch.setattr("pynput.mouse.Listener", mouse_listener)
+
+
+def test_captured_clicks_replace_the_examples(macros, one_click):
     result = CliRunner().invoke(cli.main, ["capture", "mine"])
     assert result.exit_code == 0, result.output
-    assert len(loader.load_macro("mine").actions) == 2  # move, then click
+    lm = loader.load_macro("mine")
+    assert len(lm.actions) == 2  # move, then click
+    assert lm.repeat_times == 1  # one press plays it once
     assert "Remove the first #" not in (macros / "mine.toml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", [[], ["--color"]])
+def test_capture_keeps_an_existing_macro(macros, one_click, mode):
+    before = (macros / "heal.toml").read_text()
+    result = CliRunner().invoke(cli.main, ["capture", "heal", *mode])
+    assert result.exit_code == 1
+    assert "--force" in result.output
+    assert "Press ESC" not in result.output  # refused before recording anything
+    assert (macros / "heal.toml").read_text() == before
+
+
+def test_capture_force_records_over_it(macros, one_click):
+    result = CliRunner().invoke(cli.main, ["capture", "heal", "--force"])
+    assert result.exit_code == 0, result.output
+    assert len(loader.load_macro("heal").actions) == 2
 
 
 # ---------------------------------------------------------------------------

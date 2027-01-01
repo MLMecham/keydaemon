@@ -158,7 +158,7 @@ import keydaemon
     .save("my_form"))                      # → keydaemon run my_form
 ```
 
-Don't work out coordinates by hand. Run `keydaemon capture form_positions`, click each spot, and press ++esc++. Then copy the recorded `move_to` positions into your macro. Use a new name, because capture replaces any macro with the same one.
+Don't work out coordinates by hand. Run `keydaemon capture form_positions`, click each spot, and press ++esc++. Then copy the recorded `move_to` positions into your macro. To redo a recording, add `--force`.
 
 ## Draw a flower
 

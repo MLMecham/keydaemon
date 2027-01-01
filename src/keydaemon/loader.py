@@ -314,6 +314,14 @@ def load_profile(name: str) -> list[str]:
     return data.get("macros", {}).get("run", [])
 
 
+def is_enabled(name: str) -> bool:
+    """False if `keydaemon disable` switched this macro or profile off."""
+    path = macro_path(name)
+    if not path.exists():
+        return True  # loading it reports the missing file
+    return _read_toml(path).get("meta", {}).get("enabled", True) is not False
+
+
 def profile_exit_key(name: str) -> str | None:
     """The key that stops every macro in a profile, if it sets one."""
     exit_key = _read_toml(macro_path(name)).get("meta", {}).get("exit_key")

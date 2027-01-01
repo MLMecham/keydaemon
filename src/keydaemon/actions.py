@@ -122,7 +122,8 @@ class WaitAction:
     seconds: float
 
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
-        time.sleep(self.seconds)
+        from keydaemon.scheduler import _interruptible_sleep  # runtime import avoids a cycle
+        _interruptible_sleep(self.seconds, stop_requested)
 
 
 # ---------------------------------------------------------------------------
@@ -169,15 +170,18 @@ class MoveByAction:
         jdx = self.dx + (random.randint(-2, 2) if self.jitter else 0)
         jdy = self.dy + (random.randint(-2, 2) if self.jitter else 0)
         if self.smooth:
+            done_x = done_y = 0
             for i in range(1, SMOOTH_STEPS + 1):
                 if stop_requested():
                     return
                 t = i / SMOOTH_STEPS
                 t_curved = t * t * (3 - 2 * t)
-                step_x = int(jdx * t_curved) - int(jdx * ((i - 1) / SMOOTH_STEPS) * (((i-1)/SMOOTH_STEPS) * (3 - 2 * (i-1)/SMOOTH_STEPS)))
-                ctrl.mouse.move(step_x, 0)
+                step_x = int(jdx * t_curved) - done_x
+                step_y = int(jdy * t_curved) - done_y
+                ctrl.mouse.move(step_x, step_y)
+                done_x += step_x
+                done_y += step_y
                 time.sleep(SMOOTH_STEP_DELAY)
-            # ensure exact delta reached
         else:
             ctrl.mouse.move(jdx, jdy)
 
