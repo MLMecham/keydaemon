@@ -48,8 +48,9 @@ def run_scheduled(
 def _interruptible_sleep(seconds: float, stop_requested: Callable[[], bool]) -> None:
     """Sleep for `seconds` but wake up every SCHEDULER_TICK to check stop."""
     end = time.monotonic() + seconds
-    while time.monotonic() < end:
+    # Read the clock once per pass: a second read could land past `end` and
+    # hand time.sleep() a negative value.
+    while (remaining := end - time.monotonic()) > 0:
         if stop_requested():
             return
-        remaining = end - time.monotonic()
         time.sleep(min(SCHEDULER_TICK, remaining))

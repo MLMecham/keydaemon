@@ -105,5 +105,6 @@ sequence = [
 | `move_by:-50,0` | Relative move (drags, camera) |
 | `scroll:3` / `scroll:3:horizontal` | Scroll |
 | `wait_for_color:234,456:#3A7D44` / `...:#3A7D44:30` | Pause until a pixel matches (optional timeout) |
+| `if_color:234,456:#3A7D44:then=heal:else=attack` | Check a pixel once, then run one of two saved macros (either side optional) |
 | `stop:self` / `stop:all` | The macro stops itself / everything ([safety](safety.md)) |
 | `do:other_macro` | Inline another macro's sequence (flattened at load, cycles rejected) |

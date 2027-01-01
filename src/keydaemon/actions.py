@@ -227,6 +227,43 @@ class WaitForColorAction:
             elapsed += COLOR_POLL_INTERVAL
 
 
+@dataclass(frozen=True)
+class IfColorAction:
+    """Read one pixel once, then run one of two saved macros' sequences.
+
+    ``then`` and ``otherwise`` are macro names; a side left as None does
+    nothing. Like DoAction they are references: the loader fills in
+    ``then_actions`` / ``otherwise_actions`` before anything runs, so a missing
+    macro in either branch fails at load time rather than mid-run.
+    """
+    x: int
+    y: int
+    hex_color: str
+    then: str | None = None
+    otherwise: str | None = None
+    tolerance: int = 10
+    then_actions: tuple[Action, ...] | None = None
+    otherwise_actions: tuple[Action, ...] | None = None
+
+    def __post_init__(self) -> None:
+        from keydaemon.screen import hex_to_rgb
+        hex_to_rgb(self.hex_color)  # a bad color should fail now, not mid-run
+        if not self.then and not self.otherwise:
+            raise ValueError("if_color needs a macro to run: then, otherwise (TOML: else), or both")
+
+    def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
+        from keydaemon.screen import color_matches
+        if self.then_actions is None or self.otherwise_actions is None:
+            raise RuntimeError(
+                "Unresolved if_color branches: a resolution step was skipped before running"
+            )
+        matched = color_matches(self.x, self.y, self.hex_color, self.tolerance)
+        for action in self.then_actions if matched else self.otherwise_actions:
+            if stop_requested():
+                return
+            action.execute(ctrl, stop_requested)
+
+
 # ---------------------------------------------------------------------------
 # Control actions
 # ---------------------------------------------------------------------------
@@ -301,6 +338,7 @@ Action = (
     | ClickAction
     | ScrollAction
     | WaitForColorAction
+    | IfColorAction
     | SelfStopAction
     | KillAllAction
     | DoAction

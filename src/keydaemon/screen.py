@@ -8,6 +8,21 @@ def get_pixel_color(x: int, y: int) -> tuple[int, int, int]:
     return img.getpixel((0, 0))[:3]
 
 
+def get_region(x: int, y: int, width: int, height: int) -> list[tuple[int, int, int]]:
+    """Read a rectangle of the screen once, as a flat list of (r, g, b) pixels.
+
+    (x, y) is the top-left corner. Pixels run left to right, then top to bottom,
+    so ``result[row * width + col]`` is screen position (x + col, y + row). One grab covers the whole rectangle, so
+    this is much cheaper than calling get_pixel_color() for each pixel.
+    """
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Region needs a positive width and height, got {width}x{height}")
+    from PIL import ImageGrab
+    img = ImageGrab.grab(bbox=(x, y, x + width, y + height)).convert("RGB")
+    data = img.tobytes()
+    return list(zip(data[0::3], data[1::3], data[2::3]))
+
+
 def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     """Convert a hex color string like '#3A7D44' or '3A7D44' to (r, g, b)."""
     hex_color = hex_color.lstrip("#")

@@ -124,6 +124,7 @@ Because the program stays armed between presses, the toggle key *is* your start 
 |---|---|
 | `.wait_for_color(x, y, "#3A7D44")` | Pause until the pixel matches a color |
 | `.wait_for_color(x, y, "#3A7D44", timeout=30)` | Same, but raise after 30 s |
+| `.if_color(x, y, "#3A7D44", then="heal", otherwise="attack")` | Check once, then run one of two saved macros |
 
 ### Timing & anti-detection
 | Builder | Description |

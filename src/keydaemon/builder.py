@@ -7,6 +7,7 @@ from keydaemon.actions import (
     Action,
     ClickAction,
     DoAction,
+    IfColorAction,
     KillAllAction,
     MoveByAction,
     MoveToAction,
@@ -192,6 +193,28 @@ class MacroBuilder:
     ) -> MacroBuilder:
         self._actions.append(
             WaitForColorAction(x=x, y=y, hex_color=hex_color, timeout=timeout, tolerance=tolerance)
+        )
+        return self
+
+    def if_color(
+        self,
+        x: int,
+        y: int,
+        hex_color: str,
+        then: str | None = None,
+        otherwise: str | None = None,
+        tolerance: int = 10,
+    ) -> MacroBuilder:
+        """Check a pixel once and run the saved macro `then` if it matches, or
+        `otherwise` if it doesn't. Leave one out to do nothing on that side.
+
+        Never waits (see wait_for_color for that); put it in a loop to keep
+        checking. Branches are references resolved exactly like .do().
+        """
+        self._actions.append(
+            IfColorAction(
+                x=x, y=y, hex_color=hex_color, then=then, otherwise=otherwise, tolerance=tolerance
+            )
         )
         return self
 
