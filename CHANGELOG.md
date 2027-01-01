@@ -38,6 +38,8 @@
   on the whole system lagged. That work now happens off the keyboard listener.
   Typing an action trigger again while its actions are still running does
   nothing.
+- `keydaemon new` files now list every step a macro can use, commented out with
+  a short description, so you can build one without opening the docs.
 
 ## v0.1.0 (16/07/2026)
 
