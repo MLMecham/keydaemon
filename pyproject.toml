@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "keydaemon"
-version = "0.1.0"
-description = "Background daemon for keyboard/mouse automation — for gamers and developers"
+version = "0.2.0"
+description = "Background daemon for keyboard/mouse automation, for gamers and developers"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -24,9 +24,9 @@ maintainers = [
 ]
 
 [project.urls]
-Homepage = "https://mlmecham.github.io/keydeamon"
-Repository = "https://github.com/MLMecham/keydeamon"
-Changelog = "https://github.com/MLMecham/keydeamon/blob/main/CHANGELOG.md"
+Homepage = "https://mlmecham.github.io/keydaemon"
+Repository = "https://github.com/MLMecham/keydaemon"
+Changelog = "https://github.com/MLMecham/keydaemon/blob/main/CHANGELOG.md"
 
 [project.scripts]
 keydaemon = "keydaemon.cli:main"

@@ -14,14 +14,14 @@
 
 ## Install
 
-You need [Git](https://git-scm.com) and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv downloads Python for you if you don't have it.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/). uv downloads Python for you if you don't have it.
 
 ```bash
-uv tool install git+https://github.com/MLMecham/keydeamon
+uv tool install keydaemon
 keydaemon --help
 ```
 
-If the `keydaemon` command isn't found, run `uv tool update-shell` and open a new terminal.
+If the `keydaemon` command isn't found, run `uv tool update-shell` and open a new terminal. Already have Python? `pip install keydaemon` works too.
 
 Built and tested on Windows first. Most of it should also work on macOS and Linux; macOS asks for Accessibility permission.
 
@@ -74,7 +74,7 @@ keydaemon run clicker --detach   # or as a background process
 To run a Python example, save it as `my_macro.py` and run:
 
 ```bash
-uv run --with git+https://github.com/MLMecham/keydeamon my_macro.py
+uv run --with keydaemon my_macro.py
 ```
 
 !!! note "End scripts with `.join()`"

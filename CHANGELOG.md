@@ -2,9 +2,11 @@
 
 <!--next-version-placeholder-->
 
-## Unreleased
+## v0.2.0 (01/01/2027)
 
-- `.do("name")` on `MacroBuilder` — Python twin of the TOML `do:` verb.
+First version on PyPI: `uv tool install keydaemon`.
+
+- `.do("name")` on `MacroBuilder`: Python twin of the TOML `do:` verb.
   Stored as a reference: `.run()` reads the target macro's TOML fresh each
   time (edits to the target take effect on the next run) and flattens it
   before the kill-key guard, so a sub-macro can't smuggle in kill-combo keys;

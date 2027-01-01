@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MLMecham/keydeamon/main/docs/assets/logos/KeyDaemon_NoBack.png" width="220" alt="KeyDaemon logo">
+  <img src="https://raw.githubusercontent.com/MLMecham/keydaemon/main/docs/assets/logos/KeyDaemon_NoBack.png" width="220" alt="KeyDaemon logo">
 </p>
 
 # keydaemon
@@ -12,16 +12,16 @@ A lightweight, programmable keyboard/mouse automation daemon for personal use â€
 
 ## Install
 
-You need [Git](https://git-scm.com) and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv downloads Python for you if you don't have it.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/). uv downloads Python for you if you don't have it.
 
 ```bash
-uv tool install git+https://github.com/MLMecham/keydeamon
+uv tool install keydaemon
 keydaemon --help
 ```
 
-If the `keydaemon` command isn't found, run `uv tool update-shell` and open a new terminal.
+If the `keydaemon` command isn't found, run `uv tool update-shell` and open a new terminal. Already have Python? `pip install keydaemon` works too.
 
-Built and tested on Windows first. Full guide: [mlmecham.github.io/keydeamon](https://mlmecham.github.io/keydeamon/)
+Built and tested on Windows first. Full guide: [mlmecham.github.io/keydaemon](https://mlmecham.github.io/keydaemon/)
 
 ---
 
@@ -42,7 +42,7 @@ The new file lists every step a macro can use, commented out. Open it in any tex
 To run a Python example, save it as `my_macro.py` and run:
 
 ```bash
-uv run --with git+https://github.com/MLMecham/keydeamon my_macro.py
+uv run --with keydaemon my_macro.py
 ```
 
 Everything is built with `keydaemon.macro()` and runs when you call `.run()`:
@@ -85,10 +85,10 @@ keydaemon.preset("autoclicker").run().join()
 Run it straight from the preset file:
 
 ```bash
-uv run --with git+https://github.com/MLMecham/keydeamon python -m keydaemon.presets.autoclicker
+uv run --with keydaemon python -m keydaemon.presets.autoclicker
 ```
 
-Or use the configurable script (clicks-per-second, button, double-click, keys) in [`examples/autoclicker.py`](https://github.com/MLMecham/keydeamon/blob/main/examples/autoclicker.py).
+Or use the configurable script (clicks-per-second, button, double-click, keys) in [`examples/autoclicker.py`](https://github.com/MLMecham/keydaemon/blob/main/examples/autoclicker.py).
 
 ---
 
@@ -227,10 +227,10 @@ keydaemon.preset("minecraft_afk").exit_key("f8").run().join()
 
 ## Examples
 
-- [`examples/autoclicker.py`](https://github.com/MLMecham/keydeamon/blob/main/examples/autoclicker.py): configurable autoclicker (rate, button, keys)
-- [`examples/flower.py`](https://github.com/MLMecham/keydeamon/blob/main/examples/flower.py): draws a rose-curve flower in a browser sketch app
+- [`examples/autoclicker.py`](https://github.com/MLMecham/keydaemon/blob/main/examples/autoclicker.py): configurable autoclicker (rate, button, keys)
+- [`examples/flower.py`](https://github.com/MLMecham/keydaemon/blob/main/examples/flower.py): draws a rose-curve flower in a browser sketch app
 
-Want to help? See [CONTRIBUTING.md](https://github.com/MLMecham/keydeamon/blob/main/CONTRIBUTING.md). Design notes and the roadmap are in [PLAN.md](https://github.com/MLMecham/keydeamon/blob/main/PLAN.md).
+Want to help? See [CONTRIBUTING.md](https://github.com/MLMecham/keydaemon/blob/main/CONTRIBUTING.md). Design notes and the roadmap are in [PLAN.md](https://github.com/MLMecham/keydaemon/blob/main/PLAN.md).
 
 ---
 

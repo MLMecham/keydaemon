@@ -450,7 +450,7 @@ is refused), logs to `keydaemon.log`. Liveness probing on Windows uses ctypes
 
 ### Core
 - **Stage 0, housekeeping (hextol first, then keydaemon):** work on branches with pull requests, and run tests and ruff on GitHub.
-- Pushing a new version number to main publishes to PyPI with trusted publishing, then tags it. Try TestPyPI first.
+- Pushing a version tag (`v0.2.0`) publishes to PyPI with trusted publishing. Try TestPyPI first.
 - Commit the scheduler fix, decide on `idea.txt`, and clean up `CONTRIBUTING.md`.
 - **Stage 1, fix and release (v1):** hextol gets a custom match threshold, `step` and `find_color`.
 - keydaemon: `load()` keeps hotkeys, text triggers leave the listener thread, and `keydaemon stop` releases held keys.
