@@ -250,7 +250,9 @@ run = ["afk_jump", "autofill_a", "farm_sequence"]
 | `wait_for_color:234,456:#3A7D44:30` | Same, with 30 second timeout (raises if not met) |
 | `if_color:234,456:#3A7D44:then=heal:else=attack` | Check once, then run one of two saved macros (either side optional) |
 
-Implemented as `WaitForColorAction` — polls the pixel every 1 second, respects `stop_requested()` between checks, continues the sequence when the color matches. Uses `Pillow` (`PIL.ImageGrab.grab()`) for cross-platform pixel reading.
+Implemented as `WaitForColorAction` — polls the pixel every 1 second, respects `stop_requested()` between checks, continues the sequence when the color matches. Reads single pixels with `GetPixel` on Windows (about 6 ms, against 75 to 220 ms for a screenshot), and with Pillow elsewhere.
+
+Mouse and color positions are both real pixels on every monitor (`_windows.real_pixels()`). Scaling awareness is set per thread and only around those calls, because setting it for the whole process would resize the windows of a program that uses keydaemon.
 
 Color capture via CLI:
 ```bash
@@ -468,7 +470,7 @@ is refused), logs to `keydaemon.log`. Liveness probing on Windows uses ctypes
 - Commit the scheduler fix, decide on `idea.txt`, and clean up `CONTRIBUTING.md`.
 - **Stage 1, fix and release (v1):** hextol gets a custom match threshold, `step` and `find_color`.
 - keydaemon: `load()` keeps hotkeys, text triggers leave the listener thread, and `keydaemon stop` releases held keys.
-- **Stage 2, see the screen:** faster reader with `mss`, display scaling fix, and matching through hextol.
+- **Stage 2, see the screen:** matching through hextol, and a faster way to read whole regions (display scaling and second monitors are done).
 - Also find a color and click it, and window-relative positions with optional resize (Windows first).
 - **Stage 3, make decisions:** `restart`, timeout choices, and `if_color` with then/else.
 - Also a run log, `keydaemon check`, and `keydaemon status` (what is armed, on which key, and conflicts).

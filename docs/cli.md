@@ -164,6 +164,15 @@ sequence = [
 
 Colors match if red, green and blue are each within 10 (out of 255) of the one you gave.
 
+### Screen positions
+
+Positions are real screen pixels, so they match what you'd measure in a full screenshot. `0,0` is the top-left corner of your main monitor. Other monitors continue from there, and one to the left or above has negative positions, like `move_to:-500,300`.
+
+The easiest way to get them is `keydaemon capture`, which works on every monitor.
+
+!!! note "Positions depend on your screen setup"
+    A saved position always means the same spot on the screen, but what's *at* that spot can move. If you change the display scaling or resolution, rearrange your monitors, or move a window, record the positions again. Macros that only press keys, or click wherever the mouse is, aren't affected.
+
 ### Key names
 
 Letters, digits and symbols are written as themselves: `tap:w`, `tap:5`. Other keys have names, always in lowercase:

@@ -619,7 +619,7 @@ def _capture_clicks(name: str) -> None:
 
 def _capture_color(name: str) -> None:
     from pynput.keyboard import Listener, Key
-    from keydaemon.screen import get_pixel_hex
+    from keydaemon.screen import get_pixel_hex, mouse_position
 
     recorded: list[tuple[int, int, str]] = []
 
@@ -627,11 +627,10 @@ def _capture_color(name: str) -> None:
 
     def on_key(key):
         if key == Key.f9:
-            from pynput.mouse import Controller
-            x, y = Controller().position
-            hex_color = get_pixel_hex(int(x), int(y))
-            recorded.append((int(x), int(y), hex_color))
-            click.echo(f"  Recorded: {hex_color} at ({int(x)}, {int(y)})")
+            x, y = mouse_position()
+            hex_color = get_pixel_hex(x, y)
+            recorded.append((x, y, hex_color))
+            click.echo(f"  Recorded: {hex_color} at ({x}, {y})")
         elif key == Key.esc:
             return False
 

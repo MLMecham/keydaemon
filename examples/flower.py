@@ -17,7 +17,7 @@ import math
 import time
 
 import keydaemon
-from pynput.mouse import Controller as _Mouse
+from keydaemon.screen import mouse_position
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -35,7 +35,7 @@ STEP_DELAY = [0.02, 0.01, 0.005, 0.002, 0.001][SPEED - 1]
 
 print("Hover over the canvas: drawing starts in 3 seconds.")
 time.sleep(3)
-cx, cy = int(_Mouse().position[0]), int(_Mouse().position[1])
+cx, cy = mouse_position()
 
 # First point of the rose curve at theta=p0: (cx + RADIUS, cy)
 start_x = int(cx + RADIUS)
