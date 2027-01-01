@@ -361,6 +361,20 @@ run to shut down by creating `pids/<name>.stop`, which the run polls for. Only a
 run that doesn't exit within 3 seconds is killed from outside. Being killed from
 outside (that way or in Task Manager) is the one case that can leave a key down.
 
+### Admin windows (Windows only, `_windows.py`)
+While a window running as administrator is focused, Windows hides keys from a normal
+keydaemon and drops its input without an error. Tested with Task Manager: no clicks, no
+mouse movement, and a blocked key release leaves the key down.
+- **Kill combo:** also registered with `RegisterHotKey`, which does hear it there. Only
+  one process can own a combo, so the owner signals the rest through a named event.
+  Exit keys don't get this, because it would take F8 away from every other program.
+- **Releases:** repeated once a normal window is focused, if the key is still down. The
+  process doesn't exit before that.
+- **Hotkey state:** pynput misses releases there, so remembered keys are checked with
+  Windows on each key press.
+- **No setting to stop or pause macros there.** They can't do anything in an admin window
+  and the kill combo works, so it would only end long AFK runs by accident.
+
 ---
 
 ## CLI Commands

@@ -2,6 +2,17 @@
 
 <!--next-version-placeholder-->
 
+## Unreleased
+
+- The emergency kill combo now works while an admin window such as Task Manager
+  is focused. Before, Windows hid it from keydaemon there.
+- Fixed: a key that a macro let go of while an admin window was focused could
+  stay held down. keydaemon now lets go of it again once you're back in a normal
+  window.
+- Fixed: after you let go of a key in an admin window, keydaemon could think it
+  was still held. F12 alone could then set off the emergency kill, or the next
+  press of a hotkey could be ignored.
+
 ## v0.2.0 (01/01/2027)
 
 First version on PyPI: `uv tool install keydaemon`.

@@ -6,6 +6,7 @@ import traceback
 import uuid
 import weakref
 
+from keydaemon import _windows
 from keydaemon.actions import Action
 from keydaemon.scheduler import run_scheduled
 
@@ -134,7 +135,7 @@ def _release_all_inputs(owner: object | None = None) -> None:
                 btn = getattr(Button, name, None)
                 if btn is not None:
                     try:
-                        mc.release(btn)
+                        _windows.let_go(lambda btn=btn: mc.release(btn), name, mouse=True)
                     except Exception:
                         pass
         except Exception:
@@ -147,7 +148,8 @@ def _release_all_inputs(owner: object | None = None) -> None:
                 # Same resolution as actions._resolve_key: named Key or raw char.
                 key = getattr(Key, name, None)
                 try:
-                    kc.release(key if key is not None else name)
+                    key = key if key is not None else name
+                    _windows.let_go(lambda key=key: kc.release(key), name)
                 except Exception:
                     pass
         except Exception:
@@ -286,13 +288,11 @@ class HotkeyRunner(Runner):
                 self._child.start()
 
     def start(self) -> None:
-        from pynput import keyboard
-
         # GlobalHotKeys wants <f6>/<shift> for special keys but bare chars for letters.
         key_str = self._hotkey
         if len(key_str) > 1 and not key_str.startswith("<"):
             key_str = f"<{key_str}>"
-        self._listener = keyboard.GlobalHotKeys({key_str: self._on_activate})
+        self._listener = _windows.hotkey_listener({key_str: self._on_activate})
         self._listener.start()  # type: ignore[union-attr]
 
     def _stop_self(self) -> None:

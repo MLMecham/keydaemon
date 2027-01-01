@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
+from keydaemon import _windows
 from keydaemon._types import (
     MOUSE_BUTTONS,
     POSITION_JITTER_PX,
@@ -68,13 +69,17 @@ class TapAction:
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         k = _resolve_key(self.key, ctrl.Key)
         hold = self.duration if self.duration is not None else random.uniform(TAP_DURATION_MIN, TAP_DURATION_MAX)
+        landed = _windows.focused_window() != "admin"  # a blocked press needs no second release
         ctrl.keyboard.press(k)
         # Long holds (tap:w:5) sleep in steps, so a stop releases the key promptly.
         while hold > 0 and not stop_requested():
             step = min(hold, TAP_STOP_CHECK)
             time.sleep(step)
             hold -= step
-        ctrl.keyboard.release(k)
+        if landed:
+            _windows.let_go(lambda: ctrl.keyboard.release(k), self.key)
+        else:
+            ctrl.keyboard.release(k)
 
 
 @dataclass(frozen=True)
@@ -100,11 +105,12 @@ class ReleaseAction:
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         if self.key in MOUSE_BUTTONS:
             btn = _resolve_button(self.key, ctrl.Button)
-            ctrl.mouse.release(btn)
+            _windows.let_go(lambda: ctrl.mouse.release(btn), self.key, mouse=True)
             with _held_lock:
                 _held_mouse_buttons.pop(self.key, None)
         else:
-            ctrl.keyboard.release(_resolve_key(self.key, ctrl.Key))
+            key = _resolve_key(self.key, ctrl.Key)
+            _windows.let_go(lambda: ctrl.keyboard.release(key), self.key)
             with _held_lock:
                 _held_keys.pop(self.key, None)
 

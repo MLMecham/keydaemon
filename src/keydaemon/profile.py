@@ -7,6 +7,7 @@ import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeAlias
 
+from keydaemon import _windows
 from keydaemon._types import GLOBAL_KILL_KEY
 
 if TYPE_CHECKING:
@@ -56,8 +57,8 @@ class Profile:
         _check_macos_permissions()
         for runner in self._runners:
             runner.start()
+        _PROFILE_REGISTRY.add(self)  # first, so the kill combo can reach it
         self._register_kill_listeners()
-        _PROFILE_REGISTRY.add(self)
 
     def stop(self) -> None:
         for runner in self._runners:
@@ -79,12 +80,6 @@ class Profile:
         return any(r.is_running for r in self._runners)
 
     def _register_kill_listeners(self) -> None:
-        from pynput import keyboard
-
-        def on_activate_global() -> None:
-            self.stopped_by = "kill_key"
-            stop_all()
-
         def on_activate_exit() -> None:
             self.stopped_by = "exit_key"
             self.stop()
@@ -100,10 +95,11 @@ class Profile:
         }
         if self._exit_key:
             hotkeys[_hotkey_str(self._exit_key)] = on_activate_exit
-        hotkeys[GLOBAL_KILL_KEY] = on_activate_global
+        hotkeys[GLOBAL_KILL_KEY] = _kill_combo_pressed
 
-        self._kill_listener = keyboard.GlobalHotKeys(hotkeys)
+        self._kill_listener = _windows.hotkey_listener(hotkeys)
         self._kill_listener.start()
+        _windows.listen_for_kill_combo(_kill_combo_pressed)
 
     def _stop_macros(self, targets: list[tuple[str, RunnerLike]]) -> None:
         for name, runner in targets:
@@ -141,6 +137,13 @@ def build_profile(
     for lm in loaded:
         p.add_runner(make_runner(lm), name=lm.name, exit_key=lm.exit_key)
     return p, loaded
+
+
+def _kill_combo_pressed() -> None:
+    for profile in list(_PROFILE_REGISTRY):
+        if profile.is_running:
+            profile.stopped_by = "kill_key"
+    stop_all()
 
 
 def stop_all() -> None:
