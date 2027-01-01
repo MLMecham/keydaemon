@@ -34,7 +34,7 @@ keydaemon run autoclicker
 ```
 
 ```text
-First run of built-in preset 'autoclicker' - installed ...\macros\autoclicker.toml
+First use of built-in preset 'autoclicker' - installed ...\macros\autoclicker.toml
 Emergency kill: <ctrl>+<shift>+<alt>+<f12>  (or: keydaemon stop)
 Autoclicker preset.
 Press F6 to start/stop. Press F8 to quit.
