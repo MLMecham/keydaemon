@@ -267,7 +267,7 @@ def _repeat_releases() -> None:
 
 
 def _release_if_stuck(name: str, mouse: bool) -> None:
-    from keydaemon.actions import _held_keys, _held_lock, _held_mouse_buttons
+    from keydaemon.actions import _held_keys, _held_lock, _held_mouse_buttons, _resolve_key
 
     with _held_lock:
         if name in (_held_mouse_buttons if mouse else _held_keys):
@@ -281,9 +281,9 @@ def _release_if_stuck(name: str, mouse: bool) -> None:
     from pynput.keyboard import Controller as Keyboard
     from pynput.keyboard import Key
 
-    key = getattr(Key, name, None)
-    if _is_down(_char_vk(name) if key is None else key.value.vk):
-        Keyboard().release(name if key is None else key)
+    key = _resolve_key(name, Key)
+    if _is_down(_char_vk(name) if isinstance(key, str) else key.value.vk):
+        Keyboard().release(key)
 
 
 def _char_vk(char: str) -> int | None:

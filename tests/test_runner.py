@@ -613,3 +613,57 @@ def test_stop_ends_the_worker_thread():
     r.stop()
     worker.join(2)
     assert not worker.is_alive()
+
+
+def _hotkey_runs(actions):
+    """A hotkey runner that isn't listening, and what it reports about its runs."""
+    from keydaemon.runner import HotkeyRunner
+
+    told = []
+    r = HotkeyRunner("f6", actions, interval=None, repeat_times=1)
+    r.on_run = told.append
+    return r, told
+
+
+def test_hotkey_macro_reports_every_run():
+    from keydaemon.actions import WaitAction
+
+    r, told = _hotkey_runs([WaitAction(0)])
+    for _ in range(2):
+        r._on_activate()
+        r._child.join(timeout=2)
+    assert told == ["started", "finished"] * 2
+
+
+def test_hotkey_macro_reports_being_stopped():
+    from keydaemon.actions import WaitAction
+
+    r, told = _hotkey_runs([WaitAction(30)])
+    r._on_activate()
+    child = r._child
+    r._on_activate()  # the same key stops it
+    child.join(timeout=2)
+    assert told == ["started", "stopped"]
+
+
+def test_a_broken_report_does_not_stop_the_macro(capsys):
+    r, _ = _hotkey_runs([MagicMock()])
+    r.on_run = MagicMock(side_effect=OSError)
+    r._on_activate()
+    r._child.join(timeout=2)
+    r._actions[0].execute.assert_called_once()
+
+
+def test_profile_says_which_macro_ran(tmp_path, monkeypatch):
+    from keydaemon import loader
+    from keydaemon.profile import build_profile
+
+    monkeypatch.setattr(loader, "macro_path", lambda name: tmp_path / f"{name}.toml")
+    (tmp_path / "one.toml").write_text(
+        '[trigger]\nhotkey = "f6"\n[actions]\nsequence = ["wait:0"]\n')
+    (tmp_path / "team.toml").write_text('[meta]\ntype = "profile"\n[macros]\nrun = ["one"]\n')
+    told = []
+    p, _ = build_profile("team", on_run=lambda *args: told.append(args))
+    p._runners[0]._on_activate()
+    p._runners[0]._child.join(timeout=2)
+    assert told == [("one", "started"), ("one", "finished")]

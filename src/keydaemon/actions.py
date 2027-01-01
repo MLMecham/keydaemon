@@ -28,7 +28,13 @@ class InputController(Protocol):
 
 
 def _resolve_key(name: str, Key: object) -> object:
-    """Map a string key name to a pynput Key or raw string."""
+    """Map a string key name to a pynput Key or raw string.
+
+    arrow_left and friends are the arrow keys, for press: and release:, where a plain
+    "left" or "right" means the mouse button.
+    """
+    if name in ("arrow_up", "arrow_down", "arrow_left", "arrow_right"):
+        name = name[len("arrow_"):]
     resolved = getattr(Key, name, None)
     return resolved if resolved is not None else name
 
