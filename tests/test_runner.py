@@ -1,5 +1,6 @@
 import sys
 import threading
+import time
 import types
 from unittest.mock import MagicMock, patch
 
@@ -307,7 +308,6 @@ def test_stop_releases_held_keyboard_key():
         repeat_times=1,
     )
     r.start()
-    import time
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
         with actions_mod._held_lock:
@@ -402,6 +402,7 @@ def test_expand_macro_releases_what_it_holds_on_stop(keys):
     r.start()
     on_press = sys.modules["pynput.keyboard"].Listener.call_args.kwargs["on_press"]
     on_press(types.SimpleNamespace(char="z"))
+    _settle(r)
     assert keys == {"w"}
     r.stop()
     assert keys == set()
@@ -410,6 +411,19 @@ def test_expand_macro_releases_what_it_holds_on_stop(keys):
 # ---------------------------------------------------------------------------
 # ExpandRunner matching — the bank, the rolling buffer, the erase-and-replace
 # ---------------------------------------------------------------------------
+
+def _settle(runner):
+    """Wait until an ExpandRunner has dealt with everything typed so far."""
+    handled = threading.Event()
+    real_fire = runner._fire
+    # An empty pattern marks the end of the queue; real matches before it still fire.
+    runner._fire = lambda pattern, *a: real_fire(pattern, *a) if pattern else handled.set()
+    runner._matches.put("")
+    assert handled.wait(2)
+    runner._fire = real_fire
+    if runner._action_thread is not None:
+        runner._action_thread.join(2)
+
 
 def _arm(runner):
     """Start an ExpandRunner against mocked pynput; return (typist, kb_mock)."""
@@ -424,6 +438,7 @@ def _arm(runner):
     def typist(text):
         for ch in text:
             on_press(types.SimpleNamespace(char=ch))
+        _settle(runner)
 
     def special_key():
         on_press(types.SimpleNamespace())  # no .char -> non-character key
@@ -487,3 +502,114 @@ def test_expand_requires_something_to_do():
 
     with pytest.raises(ValueError, match="requires expansions"):
         ExpandRunner(pattern="///x")  # pattern but no replace and no actions
+
+
+class _Blocking:
+    """An action that runs until told to finish."""
+
+    def __init__(self):
+        self.started, self.finish, self.runs = threading.Event(), threading.Event(), 0
+
+    def execute(self, ctrl, stop_requested):
+        self.runs += 1
+        self.started.set()
+        self.finish.wait(5)
+
+
+def _press_keys(text):
+    """Type into the listener like the OS would, without waiting for the result."""
+    on_press = sys.modules["pynput.keyboard"].Listener.call_args.kwargs["on_press"]
+    for ch in text:
+        on_press(types.SimpleNamespace(char=ch))
+
+
+def test_running_actions_do_not_block_the_listener_or_other_expansions():
+    from keydaemon.runner import ExpandRunner
+
+    action = _Blocking()
+    r = ExpandRunner(pattern="//go", actions=[action], expansions={"//a": "Hello"})
+    _, _, kb = _arm(r)
+    typed = threading.Event()
+    kb.type.side_effect = lambda text: typed.set()
+    try:
+        _press_keys("//go")  # would hang here if the actions ran on this thread
+        assert action.started.wait(2)
+        assert not action.finish.is_set()
+        _press_keys("//a")
+        assert typed.wait(2)  # expanded while the actions are still going
+        kb.type.assert_called_once_with("Hello")
+    finally:
+        action.finish.set()
+        kb.type.side_effect = None
+        r.stop()
+
+
+def test_retyping_a_trigger_while_it_runs_does_not_stack():
+    from keydaemon.runner import ExpandRunner
+
+    action = _Blocking()
+    r = ExpandRunner(pattern="//go", actions=[action], expansions={"//a": "Hello"})
+    typist, _, kb = _arm(r)
+    try:
+        _press_keys("//go")
+        assert action.started.wait(2)
+        erased = kb.press.call_count
+        _press_keys("//go")
+        action_thread = r._action_thread
+        _press_keys("//a")  # handled after the retyped trigger
+        deadline = time.monotonic() + 2
+        while not kb.type.called and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert action.runs == 1
+        assert kb.press.call_count == erased + len("//a")  # the retyped //go was left alone
+        action.finish.set()
+        action_thread.join(2)
+        typist("//go")
+        assert action.runs == 2  # free to fire again once finished
+    finally:
+        action.finish.set()
+        r.stop()
+
+
+def test_failed_expansion_does_not_disarm_the_rest(capsys):
+    from keydaemon.runner import ExpandRunner
+
+    r = ExpandRunner(expansions={"//a": "bad", "//b": "good"})
+    typist, _, kb = _arm(r)
+    kb.type.side_effect = [RuntimeError("cannot type that"), None]
+    try:
+        typist("//a")
+        typist("//b")
+        assert [c.args[0] for c in kb.type.call_args_list] == ["bad", "good"]
+        assert "cannot type that" in capsys.readouterr().err
+    finally:
+        kb.type.side_effect = None
+        r.stop()
+
+
+def test_stop_self_in_an_action_trigger_stops_the_runner():
+    from keydaemon.actions import SelfStopAction
+    from keydaemon.runner import ExpandRunner
+
+    after = MagicMock()
+    r = ExpandRunner(pattern="//q", actions=[SelfStopAction(), after])
+    _arm(r)
+    _press_keys("//q")
+    deadline = time.monotonic() + 2
+    while not r._stopped and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert r._stopped
+    r._action_thread.join(2)
+    after.execute.assert_not_called()
+
+
+def test_stop_ends_the_worker_thread():
+    from keydaemon.runner import MACRO_THREAD_PREFIX, ExpandRunner
+
+    r = ExpandRunner(expansions={"//a": "Hello"})
+    _arm(r)
+    name = f"{MACRO_THREAD_PREFIX}{r.token[:8]}-expand"
+    (worker,) = [t for t in threading.enumerate() if t.name == name]
+    r.stop()
+    worker.join(2)
+    assert not worker.is_alive()

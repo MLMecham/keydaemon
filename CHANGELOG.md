@@ -34,6 +34,10 @@
   holding for the full time.
 - Fixed: stopping one macro, or toggling it off, also let go of keys and mouse
   buttons that other macros were holding. Each macro now releases only its own.
+- Fixed: while a text trigger was typing or running its actions, every key press
+  on the whole system lagged. That work now happens off the keyboard listener.
+  Typing an action trigger again while its actions are still running does
+  nothing.
 
 ## v0.1.0 (16/07/2026)
 

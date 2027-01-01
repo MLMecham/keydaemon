@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import queue
 import threading
+import traceback
 import uuid
 import weakref
 
@@ -328,6 +330,10 @@ class ExpandRunner(Runner):
     Matching uses a rolling buffer capped at the longest pattern: each typed
     character appends, the tail is kept, and a fire happens the moment the
     buffer ends with any armed pattern. Any non-character key resets the match.
+
+    The listener thread only matches. While its callback is busy, Windows delays
+    every key press on the system, so the typing happens on a worker thread and
+    an action sequence, which can run for long, gets a thread of its own.
     """
 
     def __init__(
@@ -354,6 +360,8 @@ class ExpandRunner(Runner):
         self._buffer: list[str] = []
         self._listener = None
         self._ctrl: object | None = None  # made on the first action-pattern match
+        self._matches: queue.SimpleQueue[str | None] = queue.SimpleQueue()  # None: quit
+        self._action_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
 
     def _patterns(self) -> list[str]:
@@ -386,41 +394,66 @@ class ExpandRunner(Runner):
             joined = "".join(self._buffer)
 
             for pattern in patterns:
-                if not joined.endswith(pattern):
-                    continue
-                self._buffer.clear()
-                # erase the trigger
-                for _ in pattern:
-                    kb.press(Key.backspace)
-                    kb.release(Key.backspace)
-                replacement = self._expansions.get(pattern)
-                if replacement is not None:
-                    kb.type(replacement)
-                else:
-                    if self._ctrl is None:
-                        self._ctrl = _make_controller()
-                    ctrl = self._ctrl
-                    from keydaemon.actions import _SelfStop
-                    for action in self._actions:
-                        if self._stop_event.is_set():
-                            break
-                        try:
-                            action.execute(ctrl, self._stop_event.is_set)
-                        except _SelfStop:
-                            # stop:self / stop:all inside an expansion sequence
-                            # stops this runner; pynput allows stopping the
-                            # listener from its own callback.
-                            self.stop()
-                            return
-                    if self._stop_event.is_set():
-                        _release_all_inputs(ctrl)  # a press may have landed after the stop
-                return
+                if joined.endswith(pattern):
+                    self._buffer.clear()
+                    self._matches.put(pattern)
+                    return
 
+        def work() -> None:
+            while (pattern := self._matches.get()) is not None:
+                if self._stop_event.is_set():
+                    return
+                try:
+                    self._fire(pattern, kb, Key.backspace)
+                except Exception:
+                    traceback.print_exc()  # one bad expansion must not disarm the rest
+
+        threading.Thread(
+            target=work, daemon=True, name=f"{MACRO_THREAD_PREFIX}{self.token[:8]}-expand"
+        ).start()
         self._listener = Listener(on_press=on_press)
         self._listener.start()  # type: ignore[union-attr]
 
+    def _fire(self, pattern: str, kb: object, backspace: object) -> None:
+        """Erase the typed trigger, then type its replacement or start the actions."""
+        replacement = self._expansions.get(pattern)
+        if replacement is None and self._action_thread is not None:
+            if self._action_thread.is_alive():
+                return  # still running from last time; don't stack (as mode="once")
+        for _ in pattern:
+            kb.press(backspace)  # type: ignore[attr-defined]
+            kb.release(backspace)  # type: ignore[attr-defined]
+        if replacement is not None:
+            kb.type(replacement)  # type: ignore[attr-defined]
+            return
+        self._action_thread = threading.Thread(
+            target=self._run_actions,
+            daemon=True,
+            name=f"{MACRO_THREAD_PREFIX}{self.token[:8]}-actions",
+        )
+        self._action_thread.start()
+
+    def _run_actions(self) -> None:
+        from keydaemon.actions import _SelfStop
+
+        if self._ctrl is None:
+            self._ctrl = _make_controller()
+        ctrl = self._ctrl
+        try:
+            for action in self._actions:
+                if self._stop_event.is_set():
+                    break
+                action.execute(ctrl, self._stop_event.is_set)
+        except _SelfStop:
+            # stop:self / stop:all inside an expansion sequence stops this runner.
+            self.stop()
+        finally:
+            if self._stop_event.is_set():
+                _release_all_inputs(ctrl)  # a press may have landed after the stop
+
     def _stop_self(self) -> None:
         self._stop_event.set()
+        self._matches.put(None)
         if self._ctrl is not None:
             _release_all_inputs(self._ctrl)
         if self._listener is not None:
