@@ -1,3 +1,5 @@
+import sys
+import types
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -59,7 +61,8 @@ def test_stop_cascades_children_before_parent():
 
 def test_stop_all_runners_sweeps_an_orphan():
     log = []
-    orphan = _RecordingRunner(log, "orphan")  # owned by no profile, no parent
+    # Owned by no profile, no parent. Keep the reference: the registry is weak.
+    _orphan = _RecordingRunner(log, "orphan")
     stop_all_runners()
     assert "orphan" in log
 
@@ -92,7 +95,7 @@ def test_profile_stop_all_triggers_backstop_sweep():
     from keydaemon import profile
 
     log = []
-    r = _RecordingRunner(log, "swept")
+    _r = _RecordingRunner(log, "swept")  # keep the reference: the registry is weak
     profile.stop_all()
     assert "swept" in log
 
@@ -318,10 +321,6 @@ def test_stop_releases_held_keyboard_key():
 # ---------------------------------------------------------------------------
 # ExpandRunner matching — the bank, the rolling buffer, the erase-and-replace
 # ---------------------------------------------------------------------------
-
-import sys
-import types
-
 
 def _arm(runner):
     """Start an ExpandRunner against mocked pynput; return (typist, kb_mock)."""

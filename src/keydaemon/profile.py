@@ -3,7 +3,7 @@ from __future__ import annotations
 import platform
 import sys
 import weakref
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 
 from keydaemon._types import GLOBAL_KILL_KEY
 
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 _PROFILE_REGISTRY: weakref.WeakSet[Profile] = weakref.WeakSet()
 
-RunnerLike = "DaemonRunner | ExpandRunner"
+RunnerLike: TypeAlias = "DaemonRunner | ExpandRunner"
 
 
 class Profile:

@@ -413,7 +413,7 @@ def _capture_clicks(name: str) -> None:
             done = True
             return False
 
-    with Listener(on_click=on_click) as ml, KBListener(on_press=on_key) as kl:
+    with Listener(on_click=on_click), KBListener(on_press=on_key) as kl:
         kl.join()
 
     if not recorded:

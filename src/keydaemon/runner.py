@@ -3,7 +3,6 @@ from __future__ import annotations
 import threading
 import uuid
 import weakref
-from typing import Callable
 
 from keydaemon.actions import Action
 from keydaemon.scheduler import run_scheduled

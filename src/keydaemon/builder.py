@@ -22,7 +22,7 @@ from keydaemon.actions import (
 )
 
 if TYPE_CHECKING:
-    from keydaemon.runner import DaemonRunner, HotkeyRunner
+    from keydaemon.runner import DaemonRunner, ExpandRunner, HotkeyRunner
 
 
 class MacroBuilder:
