@@ -158,7 +158,7 @@ import keydaemon
     .save("my_form"))                      # → keydaemon run my_form
 ```
 
-Don't work out coordinates by hand. Run `keydaemon capture form_positions`, click each spot, and press ++esc++. Then copy the recorded `move_to` positions into your macro. To redo a recording, add `--force`.
+Don't work out coordinates by hand. Run `keydaemon capture form_positions`, click each spot, and press ++esc++. Then copy the recorded `move_to` positions into your macro. To redo a recording, add `--force`. In Python, `keydaemon.screen.mouse_position()` tells you where the mouse is.
 
 ## Draw a flower
 

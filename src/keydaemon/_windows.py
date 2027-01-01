@@ -1,6 +1,7 @@
-"""Working around admin windows on Windows. Everything here does nothing on other systems.
+"""Working around Windows: admin windows and display scaling. Everything here does
+nothing on other systems.
 
-While a program running as administrator is focused, Windows hides key presses from a
+Admin windows: while a program running as administrator is focused, Windows hides key presses from a
 normal keydaemon and throws away the input it sends, without reporting an error. So:
 
 - The emergency kill combo is also registered with Windows itself (RegisterHotKey),
@@ -8,6 +9,8 @@ normal keydaemon and throws away the input it sends, without reporting an error.
 - A key let go of there may still be down, so it is let go of again afterwards.
 - A key the user let go of there still looks held to pynput, so hotkey listeners
   check with Windows before trusting what they remember.
+
+Display scaling: see real_pixels().
 """
 from __future__ import annotations
 
@@ -15,7 +18,8 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any
 
@@ -38,19 +42,28 @@ def _api() -> Any:
         return None
     import ctypes
     from ctypes import POINTER, c_int, c_short, c_ubyte, c_void_p, c_wchar, c_wchar_p
-    from ctypes.wintypes import BOOL, DWORD, HANDLE, HWND, MSG, UINT
+    from ctypes.wintypes import BOOL, DWORD, HANDLE, HDC, HWND, MSG, UINT
     from types import SimpleNamespace
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 
     def declare(dll: Any, name: str, result: Any, *args: Any) -> Any:
         function = getattr(dll, name)
         function.restype, function.argtypes = result, args
         return function
 
+    set_dpi = getattr(user32, "SetThreadDpiAwarenessContext", None)  # Windows 10 and later
+    if set_dpi is not None:
+        set_dpi.restype, set_dpi.argtypes = c_void_p, (c_void_p,)
+
     return SimpleNamespace(
+        SetThreadDpiAwarenessContext=set_dpi,
+        GetDC=declare(user32, "GetDC", HDC, HWND),
+        ReleaseDC=declare(user32, "ReleaseDC", c_int, HWND, HDC),
+        GetPixel=declare(gdi32, "GetPixel", DWORD, HDC, c_int, c_int),
         ctypes=ctypes,
         GetForegroundWindow=declare(user32, "GetForegroundWindow", HWND),
         GetWindowThreadProcessId=declare(
@@ -83,6 +96,55 @@ def _api() -> Any:
             advapi32, "GetSidSubAuthority", POINTER(DWORD), c_void_p, DWORD
         ),
     )
+
+
+# ---------------------------------------------------------------------------
+# Display scaling
+# ---------------------------------------------------------------------------
+
+_PER_MONITOR_AWARE_V2 = -4
+
+
+@contextmanager
+def real_pixels() -> Iterator[None]:
+    """Make mouse and screen positions in this block mean real screen pixels.
+
+    With display scaling on, Windows otherwise gives a program mouse positions in
+    scaled-down units while screenshots stay in real pixels, so the two disagree. Set
+    for this thread only, because a program using keydaemon may have its own windows,
+    and changing the whole process would resize them.
+    """
+    api = _api()
+    if api is None or api.SetThreadDpiAwarenessContext is None:
+        yield
+        return
+    before = api.SetThreadDpiAwarenessContext(_PER_MONITOR_AWARE_V2)
+    try:
+        yield
+    finally:
+        if before:
+            api.SetThreadDpiAwarenessContext(before)
+
+
+def read_pixel(x: int, y: int) -> tuple[int, int, int] | None:
+    """The color of one pixel on any monitor, or None if it can't be read this way.
+
+    Much faster than a screenshot, which Pillow always takes of the whole screen.
+    """
+    api = _api()
+    if api is None:
+        return None
+    with real_pixels():
+        screen = api.GetDC(None)
+        if not screen:
+            return None
+        try:
+            color = api.GetPixel(screen, x, y)
+        finally:
+            api.ReleaseDC(None, screen)
+    if color == 0xFFFFFFFF:  # CLR_INVALID: not on any monitor
+        return None
+    return color & 0xFF, color >> 8 & 0xFF, color >> 16 & 0xFF
 
 
 # ---------------------------------------------------------------------------

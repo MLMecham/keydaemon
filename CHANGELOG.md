@@ -2,6 +2,19 @@
 
 <!--next-version-placeholder-->
 
+## Unreleased
+
+- **Changed: positions are now real screen pixels everywhere.** If your display
+  scaling isn't 100%, positions you worked out yourself or got from
+  `capture --color` will land somewhere else, and `move_by` distances are
+  shorter. Record them again. Nothing changes at 100% scaling.
+- Fixed: with display scaling on, color checks looked at a different spot than
+  the one you pointed at, and recorded clicks played back in the wrong place.
+- Fixed: color checks on a second monitor always saw black.
+- Checking a pixel's color is about 12 times faster on Windows.
+- `keydaemon.screen.mouse_position()`: where the mouse is, in the same positions
+  that `move_to` and color checks use.
+
 ## v0.2.1 (01/01/2027)
 
 - The emergency kill combo now works while an admin window such as Task Manager

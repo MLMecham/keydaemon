@@ -1,10 +1,28 @@
+"""Reading the screen. Positions are real pixels, the same ones mouse moves use.
+
+(0, 0) is the top-left corner of the main monitor. Monitors to the left of it or
+above it have negative positions.
+"""
 from __future__ import annotations
+
+from keydaemon import _windows
+
+
+def mouse_position() -> tuple[int, int]:
+    """Where the mouse is now, as (x, y)."""
+    from pynput.mouse import Controller
+    with _windows.real_pixels():
+        x, y = Controller().position
+    return int(x), int(y)
 
 
 def get_pixel_color(x: int, y: int) -> tuple[int, int, int]:
     """Return the RGB color of the pixel at screen coordinates (x, y)."""
+    color = _windows.read_pixel(x, y)
+    if color is not None:
+        return color
     from PIL import ImageGrab
-    img = ImageGrab.grab(bbox=(x, y, x + 1, y + 1))
+    img = ImageGrab.grab(bbox=(x, y, x + 1, y + 1), all_screens=True)
     return img.getpixel((0, 0))[:3]
 
 
@@ -18,7 +36,7 @@ def get_region(x: int, y: int, width: int, height: int) -> list[tuple[int, int, 
     if width <= 0 or height <= 0:
         raise ValueError(f"Region needs a positive width and height, got {width}x{height}")
     from PIL import ImageGrab
-    img = ImageGrab.grab(bbox=(x, y, x + width, y + height)).convert("RGB")
+    img = ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True).convert("RGB")
     data = img.tobytes()
     return list(zip(data[0::3], data[1::3], data[2::3]))
 

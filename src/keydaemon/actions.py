@@ -143,6 +143,7 @@ class MoveToAction:
     smooth: bool = False
     jitter: bool = True
 
+    @_windows.real_pixels()
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         tx = self.x + (random.randint(-POSITION_JITTER_PX, POSITION_JITTER_PX) if self.jitter else 0)
         ty = self.y + (random.randint(-POSITION_JITTER_PX, POSITION_JITTER_PX) if self.jitter else 0)
@@ -172,6 +173,7 @@ class MoveByAction:
     smooth: bool = False
     jitter: bool = True  # disable for precise drawing
 
+    @_windows.real_pixels()
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         jdx = self.dx + (random.randint(-2, 2) if self.jitter else 0)
         jdy = self.dy + (random.randint(-2, 2) if self.jitter else 0)
