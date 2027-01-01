@@ -11,6 +11,7 @@ from pathlib import Path
 
 import click
 
+from keydaemon import _windows
 from keydaemon._paths import macro_path, macros_dir, pid_file, pids_dir, log_file
 from keydaemon._types import GLOBAL_KILL_KEY
 
@@ -228,6 +229,11 @@ def _shut_down(profile) -> None:
         time.sleep(0.02)
     # A press: that was already under way when stop_all() ran lands after its sweep.
     _release_all_inputs()
+    if _windows.unsure_releases():
+        click.echo(
+            "Stopped. An admin window is focused, so a key might still be held down. "
+            "Click a normal window and keydaemon will let go of it."
+        )
 
 
 @main.command()

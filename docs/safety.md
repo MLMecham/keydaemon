@@ -11,6 +11,7 @@ A program that presses keys and clicks the mouse for you must be *harder to lose
 ++ctrl+shift+alt+f12++ stops **everything, always**.
 
 - Every keydaemon process listens for it — foreground, detached, all of them at once.
+- On Windows it works even while an admin window is focused. [Other keys don't](#admin-windows).
 - It is **hardcoded and not configurable**. A kill switch you can reconfigure is a kill switch you can lose.
 - It is **unreachable from macros**. The loader and the Python builder both refuse any macro that:
     - binds the combo as its `hotkey` or `exit_key` (left/right modifier variants included), **or**
@@ -63,6 +64,16 @@ keydaemon tracks every input a macro is *holding*, both mouse buttons **and** ke
 - `press("shift")` then stop → Shift is released. No more walking away while your character sneaks in a corner.
 - A plain clicker holds nothing → its stop injects **zero** events. (Releasing buttons that were never pressed is how you get mystery right-click menus popping open.)
 - Taps aren't tracked — a tap always completes its own press→release, so "releasing" it again would inject exactly the spurious event this system exists to prevent.
+
+## Admin windows
+
+On Windows, some windows run as administrator: Task Manager, installers, a terminal opened with "Run as administrator". While one is focused, Windows keeps a normal keydaemon out of it:
+
+- **Macros can't press, click or move the mouse there.** They keep running, though, and take effect again when you go back to a normal window.
+- **Hotkeys, exit keys and text triggers don't work there**, because keydaemon can't hear them. To stop a macro, press ++ctrl+shift+alt+f12++, or switch to a normal window with ++alt+tab++ and use its exit key.
+- **A key a macro lets go of there can stay down**, because Windows blocks that too. keydaemon lets go of it again once a normal window is focused, and waits for that before it exits.
+
+If you run keydaemon itself as administrator, none of this applies, but then your macros can press and click in admin windows too.
 
 ## No runaway threads
 
