@@ -42,11 +42,11 @@ If you are proposing a feature:
 
 Ready to contribute? You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
 
-1. Download the code. The repository name is spelled `keydeamon`:
+1. Download the code:
 
     ```console
-    git clone https://github.com/MLMecham/keydeamon
-    cd keydeamon
+    git clone https://github.com/MLMecham/keydaemon
+    cd keydaemon
     ```
 
 2. Install it with the development tools:

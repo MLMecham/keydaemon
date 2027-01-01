@@ -76,7 +76,7 @@ import keydaemon
     .join())
 ```
 
-Prefer to skip the script? It's already built in — `keydaemon run autoclicker` installs and runs the same thing, and [`examples/autoclicker.py`](https://github.com/MLMecham/keydeamon/blob/main/examples/autoclicker.py) is a fully configurable version (button, double-click, rate, keys).
+Prefer to skip the script? It's already built in — `keydaemon run autoclicker` installs and runs the same thing, and [`examples/autoclicker.py`](https://github.com/MLMecham/keydaemon/blob/main/examples/autoclicker.py) is a fully configurable version (button, double-click, rate, keys).
 
 ## Minecraft anti-AFK
 
@@ -162,7 +162,7 @@ Don't work out coordinates by hand. Run `keydaemon capture form_positions`, clic
 
 ## Draw a flower
 
-[`examples/flower.py`](https://github.com/MLMecham/keydeamon/blob/main/examples/flower.py) drags the mouse through a rose curve (`r = R·|cos(kθ)|`) in any browser sketch app — petal count, size, and speed are config constants at the top of the file.
+[`examples/flower.py`](https://github.com/MLMecham/keydaemon/blob/main/examples/flower.py) drags the mouse through a rose curve (`r = R·|cos(kθ)|`) in any browser sketch app — petal count, size, and speed are config constants at the top of the file.
 
 ```bash
 uv run python examples/flower.py   # from a clone of the repository
