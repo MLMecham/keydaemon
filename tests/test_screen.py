@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import pytest
 from keydaemon.screen import hex_to_rgb, color_matches, get_pixel_hex, get_region
 

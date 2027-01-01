@@ -5,7 +5,6 @@ import keydaemon
 from keydaemon import export, loader
 from keydaemon._types import LOOP_FOREVER
 from keydaemon.actions import (
-    ClickAction,
     KillAllAction,
     MoveToAction,
     SelfStopAction,
