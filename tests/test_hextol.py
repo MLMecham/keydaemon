@@ -56,6 +56,7 @@ def test_default_tolerances(method, just_in, just_out):
 def test_exact_colors_and_short_ones():
     from PIL import Image
     image = Image.new("RGB", (4, 4), "#33BBFF")
+    assert is_match("#33BBFF", "#3BF", 0, "channel")
     assert is_match(image, "#3BF", 0, "channel", "any")
     assert is_match(image, "#33BBFF", 0, "channel", 1.0)
     assert not is_match(image, "#33BBFE", 0, "channel", "any")
