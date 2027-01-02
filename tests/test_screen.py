@@ -38,13 +38,12 @@ def test_color_not_matches_outside_tolerance():
         assert not color_matches(0, 0, "#3A7D44", tolerance=10)
 
 
-def test_tolerance_is_the_same_0_to_255_scale_it_always_was():
-    for tolerance in range(256):
-        for off in (tolerance, tolerance + 1):
-            if off <= 255:
-                for pixel, target in (((off, 0, 0), "#000000"), ((255, 255 - off, 255), "#FFFFFF")):
-                    with patch("keydaemon.screen.get_pixel_color", return_value=pixel):
-                        assert color_matches(0, 0, target, tolerance) is (off == tolerance)
+def test_default_matches_the_same_colors_it_always_did():
+    """Before tolerance went from 0 to 100, the default was 10 out of 255 per channel."""
+    for off in range(256):
+        for pixel, target in (((off, 0, 0), "#000000"), ((255, 255 - off, 255), "#FFFFFF")):
+            with patch("keydaemon.screen.get_pixel_color", return_value=pixel):
+                assert color_matches(0, 0, target) is (off <= 10)
 
 
 def test_light_gray_is_not_white():

@@ -4,8 +4,8 @@
 
 ## Unreleased
 
-- Color matching now uses [hextol](https://github.com/MLMecham/hextol). Your macros
-  match the same colors as before.
+- Color matching now uses [hextol](https://github.com/MLMecham/hextol). Without a
+  `tolerance` of your own, macros match the same colors as before.
 - `keydaemon.screen.get_region` is much faster for small areas on Windows, because
   it no longer copies every monitor first.
 - Colors can be written in the short form, like `#3BF`.
@@ -15,6 +15,12 @@
 - `if_color` can run one step without a saved macro: `then=tap:h`.
 - `wait_for_color` checks every 0.5 seconds instead of every second, and
   `every=0.2` changes that.
+- **Changed: `tolerance` in Python now goes from 0 to 100** instead of 0 to 255, and
+  the default is 4. That matches the same colors as the old default of 10. If you
+  pass your own number, divide it by 2.55.
+- `if_color` and `wait_for_color` can set `tolerance=` in macro files too, and
+  `method=` to choose how colors are compared: `channel` (as before), `euclidean`,
+  `weighted`, or `hue`, which ignores brightness.
 - Mistakes in a macro file are shown as one sentence that says which step or
   setting is wrong and how to write it, instead of a Python error.
 - **Changed: misspelled settings are now errors.** keydaemon used to ignore names it

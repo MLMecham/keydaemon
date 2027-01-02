@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from keydaemon._types import COLOR_POLL_INTERVAL, LOOP_FOREVER
+from keydaemon._types import COLOR_METHOD, COLOR_POLL_INTERVAL, LOOP_FOREVER
 from keydaemon.actions import (
     Action,
     ClickAction,
@@ -205,18 +205,23 @@ class MacroBuilder:
         y: int,
         hex_color: str,
         timeout: float | None = None,
-        tolerance: int = 10,
+        tolerance: float | None = None,
         *,
         size: tuple[int, int] | None = None,
         min_percent: float | None = None,
         every: float = COLOR_POLL_INTERVAL,
+        method: str = COLOR_METHOD,
     ) -> MacroBuilder:
         """Wait until a pixel matches a color, checking every half second.
 
         `every` changes how often it checks, in seconds.
 
-        Red, green and blue must each be within `tolerance` (0-255). If `timeout`
-        seconds pass first, the macro stops with an error.
+        If `timeout` seconds pass first, the macro stops with an error.
+
+        `tolerance` is how different the color may be, from 0 (exact) to 100. `method`
+        is how that is measured: "channel" (each of red, green and blue), "euclidean",
+        "weighted", or "hue", which ignores brightness. The default tolerance is 4, or
+        5 for hue.
 
         `size=(width, height)` checks an area with its top-left corner at (x, y). One
         matching pixel is enough, or `min_percent=30` needs 30% of the area to match.
@@ -224,7 +229,7 @@ class MacroBuilder:
         self._actions.append(
             WaitForColorAction(
                 x=x, y=y, hex_color=hex_color, timeout=timeout, tolerance=tolerance,
-                size=size, min_percent=min_percent, every=every,
+                size=size, min_percent=min_percent, every=every, method=method,
             )
         )
         return self
@@ -236,10 +241,11 @@ class MacroBuilder:
         hex_color: str,
         then: str | None = None,
         otherwise: str | None = None,
-        tolerance: int = 10,
+        tolerance: float | None = None,
         *,
         size: tuple[int, int] | None = None,
         min_percent: float | None = None,
+        method: str = COLOR_METHOD,
     ) -> MacroBuilder:
         """Check a pixel once and run `then` if it matches, or `otherwise` if it
         doesn't. Leave one out to do nothing on that side. Each is a saved macro's
@@ -248,13 +254,15 @@ class MacroBuilder:
         `size=(width, height)` checks an area with its top-left corner at (x, y). One
         matching pixel is enough, or `min_percent=30` needs 30% of the area to match.
 
+        `tolerance` and `method` work as in wait_for_color.
+
         Never waits (see wait_for_color for that); put it in a loop to keep
         checking. Macro names are references resolved exactly like .do().
         """
         self._actions.append(
             IfColorAction(
                 x=x, y=y, hex_color=hex_color, then=then, otherwise=otherwise, tolerance=tolerance,
-                size=size, min_percent=min_percent,
+                size=size, min_percent=min_percent, method=method,
             )
         )
         return self

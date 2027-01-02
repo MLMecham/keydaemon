@@ -7,7 +7,7 @@ the user can read, edit, and re-run like any hand-written macro. Regenerating
 the file (keydaemon new <name> --from <preset> --force) resets it to defaults.
 
 Python can express things TOML can't (computed values, per-action jitter
-overrides, non-default tolerances). If a preset ever uses one of those, this
+overrides). If a preset ever uses one of those, this
 module raises rather than silently dropping the detail — such a preset must
 stay Python-only.
 """
@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from keydaemon._paths import macro_path
-from keydaemon._types import COLOR_POLL_INTERVAL, LOOP_FOREVER
+from keydaemon._types import COLOR_METHOD, COLOR_POLL_INTERVAL, LOOP_FOREVER
 from keydaemon.actions import (
     Action,
     ClickAction,
@@ -47,8 +47,12 @@ def _toml_str(value: str, context: str) -> str:
 def _color_check_str(a: WaitForColorAction | IfColorAction) -> str:
     """The part that says where to look, which color, and how much of it."""
     size = "" if a.size is None else f",{a.size[0]}x{a.size[1]}"
-    least = "" if a.min_percent is None else f":min={a.min_percent}%"
-    return f"{a.x},{a.y}{size}:{a.hex_color}{least}"
+    options = "" if a.min_percent is None else f":min={a.min_percent}%"
+    if a.tolerance is not None:
+        options += f":tolerance={a.tolerance}"
+    if a.method != COLOR_METHOD:
+        options += f":method={a.method}"
+    return f"{a.x},{a.y}{size}:{a.hex_color}{options}"
 
 
 def _action_str(a: Action) -> str:
@@ -79,15 +83,11 @@ def _action_str(a: Action) -> str:
     if isinstance(a, ScrollAction):
         return f"scroll:{a.amount}" + (":horizontal" if a.horizontal else "")
     if isinstance(a, WaitForColorAction):
-        if a.tolerance != 10:
-            raise ValueError("wait_for_color with non-default tolerance can't be expressed in TOML")
         s = f"wait_for_color:{_color_check_str(a)}"
         if a.every != COLOR_POLL_INTERVAL:
             s += f":every={a.every}"
         return s if a.timeout is None else f"{s}:{a.timeout}"
     if isinstance(a, IfColorAction):
-        if a.tolerance != 10:
-            raise ValueError("if_color with non-default tolerance can't be expressed in TOML")
         s = f"if_color:{_color_check_str(a)}"
         if a.then:
             s += f":then={a.then}"

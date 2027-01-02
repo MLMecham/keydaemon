@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ else:
     import tomli as tomllib  # type: ignore[no-redef]
 
 from keydaemon._paths import macro_path, macros_dir
-from keydaemon._types import COLOR_POLL_INTERVAL, LOOP_FOREVER
+from keydaemon._types import COLOR_METHOD, COLOR_POLL_INTERVAL, LOOP_FOREVER
 from keydaemon.actions import (
     Action,
     ClickAction,
@@ -130,54 +131,75 @@ def _parse_area(raw: str, parts: list[str]) -> tuple[int, int, tuple[int, int] |
     return int(x), int(y), (int(width), int(height)) if width else None
 
 
-def _parse_percent(text: str) -> float:
-    return _number(text.strip().removesuffix("%"))
+# What a color step can say after its color, and how each one is read.
+_COLOR_OPTIONS = {
+    "min": lambda text: _number(text.strip().removesuffix("%")),
+    "tolerance": lambda text: _number(text),
+    "method": lambda text: text.strip().lower(),
+}
+
+
+def _read_option(
+    part: str, known: dict[str, Callable[[str], Any]], options: dict[str, Any], examples: str
+) -> None:
+    """Add one name=value part to `options`, or raise ValueError."""
+    name, _, value = part.partition("=")
+    name = name.strip()
+    if name not in known:
+        raise ValueError(
+            f'"{part.strip()}" isn\'t an option it knows.{did_you_mean(name, known)} '
+            f"It can have {examples}"
+        )
+    if name in options:
+        raise ValueError(f"{name}= is in there twice")
+    if not value.strip():
+        raise ValueError(f"{name}= needs a value")
+    options[name] = known[name](value)
 
 
 def _parse_wait_for_color(raw: str, parts: list[str]) -> WaitForColorAction:
-    """Parse 'wait_for_color:area:#hex', then any of min=30%, every=0.2 and a timeout."""
+    """Parse 'wait_for_color:area:#hex', then any options and a timeout."""
     x, y, size = _parse_area(raw, parts)
-    options: dict[str, float] = {}
+    known = {**_COLOR_OPTIONS, "timeout": _number, "every": _number}
+    options: dict[str, Any] = {}
     for part in parts[3].split(":") if len(parts) > 3 else []:
-        name, equals, value = part.partition("=")
-        name = name.strip() if equals else "timeout"  # a plain number is the timeout
-        try:
-            if name not in ("timeout", "every", "min") or name in options:
-                raise ValueError
-            options[name] = _parse_percent(value) if name == "min" else _number(value or part)
-        except ValueError:
-            raise ValueError(
-                f'"{part}" isn\'t an option it knows. It can have timeout=30, every=0.2 '
-                f"and min=30%, once each"
-            ) from None
+        if re.fullmatch(_NUMBER, part):
+            part = f"timeout={part}"  # a plain number is the timeout
+        _read_option(
+            part, known, options,
+            "a timeout such as 30, every=0.2, min=30%, tolerance=4 and method=hue",
+        )
     return WaitForColorAction(
         x=x, y=y, hex_color=parts[2], size=size, timeout=options.get("timeout"),
         min_percent=options.get("min"), every=options.get("every", COLOR_POLL_INTERVAL),
+        tolerance=options.get("tolerance"), method=options.get("method", COLOR_METHOD),
     )
 
 
 def _parse_if_color(raw: str, parts: list[str]) -> IfColorAction:
     """Parse 'if_color:area:#hex:min=30%:then=branch:else=branch'.
 
-    min and either branch can be left out. A branch is a macro's name or one step.
+    Every option and either branch can be left out. A branch is a macro's name or one step.
     """
     x, y, size = _parse_area(raw, parts)
-    options: dict[str, str] = {}
+
+    def branch(text: str) -> str:
+        return text.lstrip() if ":" in text else text.strip()
+
+    known = {**_COLOR_OPTIONS, "then": branch, "else": branch}
+    options: dict[str, Any] = {}
     # A step has ":" in it too, so only split where the next option starts.
-    rest = re.split(r":(?=\s*(?:then|else|min)\s*=)", parts[3]) if len(parts) > 3 else []
-    for part in rest:
-        name, _, value = part.partition("=")
-        name = name.strip()
-        if name not in ("then", "else", "min") or not value.strip() or name in options:
-            raise ValueError(
-                f'"{part}" isn\'t an option it knows. It can have then=, else= and min=30%, '
-                f"once each, where then and else are a macro name or one step like tap:h"
-            )
-        options[name] = value.lstrip() if ":" in value else value.strip()
+    starts = "|".join(known)
+    for part in re.split(rf":(?=\s*(?:{starts})\s*=)", parts[3]) if len(parts) > 3 else []:
+        _read_option(
+            part, known, options,
+            "then= and else=, each with a macro name or one step like tap:h, and min=30%, "
+            "tolerance=4 and method=hue",
+        )
     return IfColorAction(
-        x=x, y=y, hex_color=parts[2], size=size,
-        min_percent=_parse_percent(options["min"]) if "min" in options else None,
+        x=x, y=y, hex_color=parts[2], size=size, min_percent=options.get("min"),
         then=options.get("then"), otherwise=options.get("else"),
+        tolerance=options.get("tolerance"), method=options.get("method", COLOR_METHOD),
     )
 
 

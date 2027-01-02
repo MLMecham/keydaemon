@@ -543,7 +543,8 @@ sequence = [
 - **Checks belong to their file.** A macro run by another uses its own.
 - **`max=` is left out.** `not health_ok` does the same job. Either one is also true when the bar isn't on
   the screen at all, so pair it with a check that the game is showing.
-- The one-line `if_color:` and `wait_for_color:` steps keep working, but get no more options.
+- The one-line `if_color:` and `wait_for_color:` steps keep working. They share `min=`, `tolerance=` and
+  `method=` with checks, but get no other new options.
 
 ### Later, when a macro needs it
 - `restart`: try a macro that doesn't loop again, stopping after 10 tries by default.
@@ -561,7 +562,7 @@ sequence = [
 screen, waits, remembers earlier frames, and clicks.
 
 **Built on hextol as it is:**
-1. Done: `color_matches` uses hextol, with `method="channel"` and `tolerance / 255 * 100`. That gives
+1. Done: `color_matches` uses hextol, with `method="channel"` and a tolerance of 4. That gives
    the same answers as before. hextol's own defaults don't: they call `#F0F0F0` white.
 2. Done: `get_region` copies only the box on Windows. A 300x150 box went from about 230 ms to 20 ms.
 3. Later: find a color in a box and click it. Move with `jitter=False`, or a small target can be missed.
