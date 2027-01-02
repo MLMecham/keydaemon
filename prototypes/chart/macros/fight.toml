@@ -1,0 +1,34 @@
+# A long if / else if chain. One thing in here is wrong on purpose.
+[meta]
+name = "fight"
+description = "React to whatever is on the screen"
+exit_key = "f8"
+
+[trigger]
+type = "manual"
+hotkey = "f7"
+
+[behavior]
+every = 0.5
+repeat = -1
+
+[checks]
+in_game    = "20,20,40x40:#F1C40F:min=20%"
+in_menu    = "800,400,200x80:#3B82F6:min=50%"
+health_ok  = "100,900,300x50:#3A7D44:min=30%"
+boss       = "760,60,400x30:#8E44AD:min=10%"
+enemy      = "900,300,400x300:#C0392B:min=1%"
+loot       = "800,500,300x200:#F39C12:min=1%"
+
+[actions]
+sequence = [
+    { if = "in_menu", do = "tap:esc" },
+    { else_if = "in_game and health_ok", do = ["tap:1", "wait:1"] },
+    { else_if = "boss", do = [
+        { repeat = 3, do = ["tap:q", "wait:0.3", "click"] },
+        "tap:shift",
+    ] },
+    { else_if = "enemy and not loot", do = "attack" },
+    { else_if = "loot", do = "tap:f" },
+    { else = "tap:w:0.5" },
+]

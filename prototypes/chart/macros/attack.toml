@@ -1,0 +1,12 @@
+[meta]
+name = "attack"
+description = "Three quick hits"
+
+[actions]
+sequence = [
+    "click",
+    "wait:0.2",
+    "click",
+    "wait:0.2",
+    "click",
+]

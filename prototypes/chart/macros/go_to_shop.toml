@@ -1,0 +1,10 @@
+[meta]
+name = "go_to_shop"
+description = "Walk to the shop"
+
+[actions]
+sequence = [
+    "click:right",
+    "wait:2",
+    "tap:w:3",
+]
