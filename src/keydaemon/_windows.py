@@ -200,6 +200,14 @@ def read_region(x: int, y: int, width: int, height: int) -> bytes | None:
             api.ReleaseDC(None, screen)
 
 
+def screen_bounds() -> tuple[int, int, int, int] | None:
+    """(x, y, width, height) around every monitor in real pixels, or None if not on Windows."""
+    if sys.platform != "win32":
+        return None
+    with real_pixels():
+        return tuple(_api().GetSystemMetrics(what) for what in (76, 77, 78, 79))  # SM_*VIRTUALSCREEN
+
+
 # ---------------------------------------------------------------------------
 # Which kind of window is focused
 # ---------------------------------------------------------------------------

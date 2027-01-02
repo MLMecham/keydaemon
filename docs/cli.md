@@ -54,6 +54,7 @@ keydaemon new autoclicker --from autoclicker --force   # reset one to defaults
 
 ```bash
 keydaemon list            # macros, what each profile starts, what's running, presets
+keydaemon check fight     # what a macro sees on the screen now, without pressing anything
 keydaemon stop clicker    # stop one detached run
 keydaemon stop            # stop all detached runs
 keydaemon disable clicker # keep a macro, but don't let it start
@@ -240,6 +241,31 @@ Checks, `if_color` and `wait_for_color` can look at an area instead of one pixel
 - **With `min=30%`**, at least 30% of the area has to match.
 
 Smaller areas are faster. keydaemon warns you about areas bigger than 800x600, and about checking more often than every 0.05 seconds, but runs them anyway.
+
+### Seeing what a macro sees
+
+`keydaemon check` looks at the screen once and shows what your macro makes of it. It never presses or clicks anything:
+
+```
+> keydaemon check fight
+Checks in fight:
+  in_menu    no    22 ms  needs 50%, found 0%. The closest color is #5599C0, 21.2 away (up to 4 is fine)
+  health_ok  no    21 ms  needs 30%, found 12.4%
+  enemy      yes   58 ms  needs 1%, found 3.1%
+
+What it would do now:
+  step 1  if "in_menu": no
+  step 2  if "not health_ok": yes -> tap:1, wait:1
+  step 3  else_if "enemy": not asked, because step 2 runs
+```
+
+- **If a check says no when it should say yes**, compare the numbers. "Found 12.4%" when it needs 30% means `min` is too high or the area is too big. "21.2 away (up to 4 is fine)" means the color is different, so pick it again or raise `tolerance`.
+- **If the macro runs others** with `do:`, their checks are listed too, with the macro's name in front.
+- **The times** show how long each look takes. To find out whether one big area or several small ones is faster, add both as checks and compare.
+- **`--delay 3`** waits 3 seconds first, so you can switch to the game.
+- **`--save shot.png`** also saves a screenshot, and **`--image shot.png`** checks a macro against it later. That way you can adjust a check without having to get the game back into the same state. A screenshot shows everything that was on your monitors, so look at it before you share it.
+
+Use screenshots taken with `--save`. keydaemon notes in them where your main monitor is, so positions on other monitors stay right.
 
 ### Screen positions
 
