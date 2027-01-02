@@ -282,3 +282,35 @@ def test_slow_checks_warn_but_still_load(macros, raw, warning):
     macros(main=[raw])
     with pytest.warns(UserWarning, match=warning):
         loader.load_macro("main")
+
+
+@pytest.mark.parametrize("branch", [
+    "type:a:method=hue", "type:min=5", "wait_for_color:3,4:#FFF:method=hue:tolerance=9",
+])
+def test_options_inside_a_branch_belong_to_the_branch(macros, tmp_path, branch):
+    from keydaemon.loader import resolve_do_actions
+    builder = MacroBuilder().if_color(1, 2, "#FF0000", branch, branch, tolerance=7)
+    (tmp_path / "main.toml").write_text(export.builder_to_toml(builder, "main"), encoding="utf-8")
+    assert loader.load_macro("main").actions == resolve_do_actions(builder._actions)
+
+
+def test_a_branch_that_looks_like_two_cannot_be_saved():
+    builder = MacroBuilder().if_color(1, 2, "#FF0000", "type:a:else=b")
+    with pytest.raises(ValueError, match="two branches"):
+        export.builder_to_toml(builder, "main")
+
+
+@pytest.mark.parametrize("step", ["then=heal:min=30%", "then=heal:methd=hue", "then=tap:h:tolerance=5"])
+def test_options_after_a_branch_say_where_they_go(macros, step):
+    macros(heal=["tap:h"], main=[f"if_color:1,2,3x3:#FF0000:{step}"])
+    with pytest.raises(ValueError, match="go before then="):
+        loader.load_macro("main")
+
+
+@pytest.mark.parametrize("options", [
+    {"method": None}, {"method": []}, {"tolerance": "5"}, {"tolerance": True}, {"tolerance": -1},
+    {"tolerance": float("nan")},
+])
+def test_bad_values_from_python(options):
+    with pytest.raises(ValueError, match="method|tolerance"):
+        MacroBuilder().if_color(1, 2, "#FF0000", "heal", **options)

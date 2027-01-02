@@ -13,6 +13,7 @@ stay Python-only.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from keydaemon._paths import macro_path
@@ -35,6 +36,7 @@ from keydaemon.actions import (
     WaitForColorAction,
 )
 from keydaemon.builder import MacroBuilder
+from keydaemon.loader import BRANCH_START
 
 
 def _toml_str(value: str, context: str) -> str:
@@ -49,7 +51,7 @@ def _color_check_str(a: WaitForColorAction | IfColorAction) -> str:
     size = "" if a.size is None else f",{a.size[0]}x{a.size[1]}"
     options = "" if a.min_percent is None else f":min={a.min_percent}%"
     if a.tolerance is not None:
-        options += f":tolerance={a.tolerance}"
+        options += f":tolerance={abs(a.tolerance)}"  # abs: -0.0 would be read as negative
     if a.method != COLOR_METHOD:
         options += f":method={a.method}"
     return f"{a.x},{a.y}{size}:{a.hex_color}{options}"
@@ -88,6 +90,12 @@ def _action_str(a: Action) -> str:
             s += f":every={a.every}"
         return s if a.timeout is None else f"{s}:{a.timeout}"
     if isinstance(a, IfColorAction):
+        for branch in (a.then, a.otherwise):
+            if branch and re.search(BRANCH_START, branch):
+                raise ValueError(
+                    f'the branch "{branch}" would be read as two branches. Save it as its own '
+                    f"macro and use that macro's name"
+                )
         s = f"if_color:{_color_check_str(a)}"
         if a.then:
             s += f":then={a.then}"

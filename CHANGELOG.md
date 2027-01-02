@@ -17,7 +17,7 @@
   `every=0.2` changes that.
 - **Changed: `tolerance` in Python now goes from 0 to 100** instead of 0 to 255, and
   the default is 4. That matches the same colors as the old default of 10. If you
-  pass your own number, divide it by 2.55.
+  pass your own number, divide it by 2.55 and round up to one decimal.
 - `if_color` and `wait_for_color` can set `tolerance=` in macro files too, and
   `method=` to choose how colors are compared: `channel` (as before), `euclidean`,
   `weighted`, or `hue`, which ignores brightness.

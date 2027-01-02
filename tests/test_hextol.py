@@ -23,6 +23,9 @@ DISTANCES = [
     ("#FF0000", "#00FF00", 100.0, 81.65, 84.99, 66.67),
     ("#808080", "#3B82F6", 46.27, 30.95, 28.62, 100.0),  # gray has no hue
     ("#8A8A8A", "#808080", 3.92, 3.92, 3.92, 3.92),
+    ("#0F0000", "#FF0000", 94.12, 54.34, 49.89, 100.0),  # too dark to have a hue
+    ("#100000", "#FF0000", 93.73, 54.11, 49.7, 0.0),     # just bright enough
+    ("#FF0026", "#FF2600", 14.9, 12.17, 12.17, 9.93),   # either side of red
 ]
 
 
@@ -48,6 +51,14 @@ def test_default_tolerances(method, just_in, just_out):
     tolerance = default_tolerance(method)
     assert is_match(just_in, target, tolerance, method)
     assert not is_match(just_out, target, tolerance, method)
+
+
+def test_exact_colors_and_short_ones():
+    from PIL import Image
+    image = Image.new("RGB", (4, 4), "#33BBFF")
+    assert is_match(image, "#3BF", 0, "channel", "any")
+    assert is_match(image, "#33BBFF", 0, "channel", 1.0)
+    assert not is_match(image, "#33BBFE", 0, "channel", "any")
 
 
 @pytest.mark.parametrize("red, share, expected", [

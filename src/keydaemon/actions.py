@@ -260,13 +260,15 @@ def _check_color(
         hex_to_rgb(hex_color)
     except ValueError:
         raise ValueError(f'"{hex_color}" is not a color. Write it like #3A7D44') from None
-    if method not in METHODS:
+    if not isinstance(method, str) or method not in METHODS:
         raise ValueError(
             f'there is no method called "{method}". Use one of: {", ".join(METHODS)}.'
-            f"{did_you_mean(method, METHODS)}"
+            f"{did_you_mean(str(method), METHODS)}"
         )
-    if tolerance is not None and not 0 <= tolerance <= 100:
-        raise ValueError(f"tolerance goes from 0 (the exact color) to 100, got {tolerance:g}")
+    if tolerance is not None:
+        number = isinstance(tolerance, (int, float)) and not isinstance(tolerance, bool)
+        if not number or not 0 <= tolerance <= 100:
+            raise ValueError(f"tolerance goes from 0 (the exact color) to 100, got {tolerance!r}")
     if size is not None:
         width, height = size
         if width <= 0 or height <= 0:

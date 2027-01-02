@@ -113,6 +113,8 @@ def _step_args(raw: str) -> tuple[str | None, ...]:
 def _number(text: str) -> float:
     found = re.fullmatch(_NUMBER, text)
     if found is None:
+        if re.fullmatch(_NUMBER, text.strip().removeprefix("-")):
+            raise ValueError(f"{text.strip()} is below 0")
         raise ValueError(f'"{text.strip()}" is not a number')
     return float(found[1])
 
@@ -130,6 +132,9 @@ def _parse_area(raw: str, parts: list[str]) -> tuple[int, int, tuple[int, int] |
     x, y, width, height = found.groups()
     return int(x), int(y), (int(width), int(height)) if width else None
 
+
+# Where an if_color's other branch starts. A step can't have this in it.
+BRANCH_START = r":(?=\s*(?:then|else)\s*=)"
 
 # What a color step can say after its color, and how each one is read.
 _COLOR_OPTIONS = {
@@ -179,7 +184,8 @@ def _parse_wait_for_color(raw: str, parts: list[str]) -> WaitForColorAction:
 def _parse_if_color(raw: str, parts: list[str]) -> IfColorAction:
     """Parse 'if_color:area:#hex:min=30%:then=branch:else=branch'.
 
-    Every option and either branch can be left out. A branch is a macro's name or one step.
+    Every option and either branch can be left out. A branch is a macro's name or one step,
+    which can have options of its own, so the if_color's options have to come first.
     """
     x, y, size = _parse_area(raw, parts)
 
@@ -188,9 +194,13 @@ def _parse_if_color(raw: str, parts: list[str]) -> IfColorAction:
 
     known = {**_COLOR_OPTIONS, "then": branch, "else": branch}
     options: dict[str, Any] = {}
-    # A step has ":" in it too, so only split where the next option starts.
-    starts = "|".join(known)
-    for part in re.split(rf":(?=\s*(?:{starts})\s*=)", parts[3]) if len(parts) > 3 else []:
+    # A step has ":" in it too, so from the first branch on, only split at the other one.
+    rest = parts[3] if len(parts) > 3 else ""
+    first = re.search(r"(?:^|:)(?=\s*(?:then|else)\s*=)", rest)
+    before, branches = (rest[:first.start()], rest[first.end():]) if first else (rest, "")
+    found = [*(before.split(":") if before else []),
+             *(re.split(BRANCH_START, branches) if branches else [])]
+    for part in found:
         _read_option(
             part, known, options,
             "then= and else=, each with a macro name or one step like tap:h, and min=30%, "
@@ -215,7 +225,14 @@ def _resolve_branches(action: IfColorAction, source_path: Path, seen: set[str]) 
                 "an if_color can't go straight inside another. Save the inner one as its own "
                 "macro and use that macro's name"
             )
-        return tuple(_parse_action(branch, source_path, seen))
+        try:
+            return tuple(_parse_action(branch, source_path, seen))
+        except MacroError:
+            raise  # from a macro it runs
+        except ValueError as e:
+            if re.search(r":\s*\w+\s*=", branch):
+                raise ValueError(f"{e}. Options such as min= go before then= and else=") from None
+            raise
 
     return replace(
         action,

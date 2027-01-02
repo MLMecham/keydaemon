@@ -188,7 +188,9 @@ A color matches if its red, green and blue are each close to the one you gave. T
 | `weighted` | Like `euclidean`, but closer to how eyes see it | 4 |
 | `hue` | The same color when it may be dimmed or in shadow | 5 |
 
-`hue` ignores how bright and how vivid a color is, so a pale pink can match a deep red. Black, white and gray have no hue, so they only match each other.
+`hue` ignores how bright and how vivid a color is, so a pale pink can match a deep red. Black, white and gray have no hue, so they only match grays about as light as they are.
+
+In `if_color`, put these options before `then=` and `else=`.
 
 For example: `if_color:120,980:#3B82F6:method=hue:then=tap:e`. The matching is done by [hextol](https://mlmecham.github.io/hextol/), which has a page for trying the methods out.
 
