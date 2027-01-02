@@ -11,12 +11,13 @@ from hextol import is_match
 from hextol.convert import hex_to_rgb
 
 from keydaemon import _windows
+from keydaemon._types import COLOR_METHOD, COLOR_TOLERANCE, HUE_TOLERANCE
 
 if TYPE_CHECKING:
     from PIL import Image
 
 __all__ = [
-    "color_matches", "get_pixel_color", "get_pixel_hex", "get_region", "hex_to_rgb",
+    "color_matches", "default_tolerance", "get_pixel_color", "get_pixel_hex", "get_region", "hex_to_rgb",
     "mouse_position",
 ]
 
@@ -63,21 +64,29 @@ def _region_image(x: int, y: int, width: int, height: int) -> Image.Image:
     return ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True).convert("RGB")
 
 
+def default_tolerance(method: str) -> float:
+    """How close a color has to be when a macro doesn't say, from 0 to 100."""
+    return HUE_TOLERANCE if method == "hue" else COLOR_TOLERANCE
+
+
 def color_matches(
-    x: int, y: int, hex_color: str, tolerance: int = 10,
+    x: int, y: int, hex_color: str, tolerance: float | None = None,
     size: tuple[int, int] | None = None, min_percent: float | None = None,
+    method: str = COLOR_METHOD,
 ) -> bool:
     """Whether the pixel at (x, y) is close to hex_color.
 
-    Red, green and blue must each be within ``tolerance`` (0 to 255). With ``size``,
-    (width, height), it checks the area whose top-left corner is (x, y): one matching
-    pixel is enough, or ``min_percent`` of them if that is given.
+    ``tolerance`` goes from 0 (exactly that color) to 100. ``method`` is how the
+    difference is measured: "channel" (red, green and blue must each be close),
+    "euclidean", "weighted" or "hue" (ignores brightness). See hextol's documentation.
+
+    With ``size``, (width, height), it checks the area whose top-left corner is (x, y):
+    one matching pixel is enough, or ``min_percent`` of them if that is given.
     """
     sample = get_pixel_color(x, y) if size is None else _region_image(x, y, *size)
-    # hextol measures 0 to 100. Its default method compares overall distance instead,
-    # which is looser: it would call #F0F0F0 white.
     return is_match(
-        sample, hex_color, tolerance=min(tolerance, 255) / 255 * 100, method="channel",
+        sample, hex_color, method=method,
+        tolerance=default_tolerance(method) if tolerance is None else tolerance,
         aggregate="any" if min_percent is None else min_percent / 100,
     )
 

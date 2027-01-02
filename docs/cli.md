@@ -174,7 +174,25 @@ sequence = [
 | `stop:self` / `stop:all` | The macro stops itself / everything ([safety](safety.md)) |
 | `do:other_macro` | Inline another macro's sequence (flattened at load, cycles rejected) |
 
-Colors match if red, green and blue are each within 10 (out of 255) of the one you gave.
+### Matching colors
+
+A color matches if its red, green and blue are each close to the one you gave. Two options change that, on both `if_color` and `wait_for_color`:
+
+- **`tolerance=8`** is how different it may be, from 0 (exactly that color) to 100. The default is 4, which allows each of red, green and blue to be off by 10 out of 255.
+- **`method=hue`** changes how the difference is measured:
+
+| Method | Good for | Default tolerance |
+|---|---|---|
+| `channel` (the default) | Exact colors, such as buttons and bars | 4 |
+| `euclidean` | Roughly the same color | 4 |
+| `weighted` | Like `euclidean`, but closer to how eyes see it | 4 |
+| `hue` | The same color when it may be dimmed or in shadow | 5 |
+
+`hue` ignores how bright and how vivid a color is, so a pale pink can match a deep red. Black, white and gray have no hue, so they only match grays about as light as they are.
+
+In `if_color`, put these options before `then=` and `else=`.
+
+For example: `if_color:120,980:#3B82F6:method=hue:then=tap:e`. The matching is done by [hextol](https://mlmecham.github.io/hextol/), which has a page for trying the methods out.
 
 ### Checking an area
 

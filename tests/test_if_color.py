@@ -69,6 +69,9 @@ def test_missing_side_does_nothing(macros, branch, matches):
     "if_color:1,2,0x5:#FF0000:then=heal",
     "if_color:1,2,30:#FF0000:then=heal",
     "if_color:1:#FF0000:then=heal",
+    "if_color:1,2:#FF0000:tolerance=101:then=heal",
+    "if_color:1,2:#FF0000:tolerance=:then=heal",
+    "if_color:1,2:#FF0000:method=hues:then=heal",
     "wait_for_color:1,2:#NOPE",
     "wait_for_color:1,2:#FF0000:soon",
     "wait_for_color:1,2:#FF0000:30:timeout=30",
@@ -170,10 +173,43 @@ def test_saved_form_loads_back_the_same(macros, tmp_path, sides):
     assert loader.load_macro("main").actions == loader.resolve_do_actions(builder._actions)
 
 
-def test_custom_tolerance_cannot_be_saved():
-    builder = MacroBuilder().if_color(1, 2, "#FF0000", then="heal", tolerance=30)
-    with pytest.raises(ValueError, match="tolerance"):
-        export.builder_to_toml(builder, "main")
+def test_tolerance_and_method_are_read_and_saved(macros, tmp_path):
+    macros(heal=["tap:h"], main=[
+        "if_color:1,2:#FF0000:tolerance=0:method=hue:then=heal",
+        "wait_for_color:1,2:#FF0000:method=Weighted:30:tolerance=7.5",
+        "wait_for_color:1,2:#FF0000",
+    ])
+    actions = loader.load_macro("main").actions
+    assert [(a.method, a.tolerance) for a in actions] == [
+        ("hue", 0), ("weighted", 7.5), ("channel", None),
+    ]
+    builder = (
+        MacroBuilder()
+        .if_color(1, 2, "#FF0000", "heal", tolerance=0, method="hue")
+        .wait_for_color(1, 2, "#FF0000", 30, 7.5, method="weighted")
+        .wait_for_color(1, 2, "#FF0000")
+    )
+    (tmp_path / "again.toml").write_text(export.builder_to_toml(builder, "again"), encoding="utf-8")
+    assert loader.load_macro("again").actions == actions
+
+
+@pytest.mark.parametrize("step", ["if_color:1,2:#1D417B:{}then=tap:h", "wait_for_color:1,2:#1D417B:{}1"])
+@pytest.mark.parametrize("options, matches", [("", False), ("method=hue:", True), ("tolerance=50:", True)])
+def test_the_step_passes_them_on(macros, monkeypatch, step, options, matches):
+    """The screen shows a brighter version of the color the step asks for."""
+    from keydaemon import screen
+    macros(main=[step.format(options)])
+    (action,) = loader.load_macro("main").actions
+    monkeypatch.setattr(screen, "get_pixel_color", lambda x, y: (59, 130, 246))
+    ctrl = MagicMock()
+    with patch("keydaemon.actions.time.monotonic", side_effect=[0, 5, 5]):
+        if "wait" in step and not matches:
+            with pytest.raises(TimeoutError):
+                action.execute(ctrl)
+        else:
+            action.execute(ctrl)
+    if "if" in step:
+        assert ctrl.keyboard.press.called is matches
 
 
 @pytest.mark.parametrize("matches, keys", [(True, ["h"]), (False, ["a"])])
@@ -246,3 +282,35 @@ def test_slow_checks_warn_but_still_load(macros, raw, warning):
     macros(main=[raw])
     with pytest.warns(UserWarning, match=warning):
         loader.load_macro("main")
+
+
+@pytest.mark.parametrize("branch", [
+    "type:a:method=hue", "type:min=5", "wait_for_color:3,4:#FFF:method=hue:tolerance=9",
+])
+def test_options_inside_a_branch_belong_to_the_branch(macros, tmp_path, branch):
+    from keydaemon.loader import resolve_do_actions
+    builder = MacroBuilder().if_color(1, 2, "#FF0000", branch, branch, tolerance=7)
+    (tmp_path / "main.toml").write_text(export.builder_to_toml(builder, "main"), encoding="utf-8")
+    assert loader.load_macro("main").actions == resolve_do_actions(builder._actions)
+
+
+def test_a_branch_that_looks_like_two_cannot_be_saved():
+    builder = MacroBuilder().if_color(1, 2, "#FF0000", "type:a:else=b")
+    with pytest.raises(ValueError, match="two branches"):
+        export.builder_to_toml(builder, "main")
+
+
+@pytest.mark.parametrize("step", ["then=heal:min=30%", "then=heal:methd=hue", "then=tap:h:tolerance=5"])
+def test_options_after_a_branch_say_where_they_go(macros, step):
+    macros(heal=["tap:h"], main=[f"if_color:1,2,3x3:#FF0000:{step}"])
+    with pytest.raises(ValueError, match="go before then="):
+        loader.load_macro("main")
+
+
+@pytest.mark.parametrize("options", [
+    {"method": None}, {"method": []}, {"tolerance": "5"}, {"tolerance": True}, {"tolerance": -1},
+    {"tolerance": float("nan")},
+])
+def test_bad_values_from_python(options):
+    with pytest.raises(ValueError, match="method|tolerance"):
+        MacroBuilder().if_color(1, 2, "#FF0000", "heal", **options)

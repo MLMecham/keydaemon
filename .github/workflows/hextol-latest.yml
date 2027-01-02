@@ -1,0 +1,25 @@
+name: newest hextol
+
+# Our tests normally use the hextol version in uv.lock, so they can't notice a new
+# release. This tries the newest one every week, even if pyproject.toml doesn't allow
+# it yet, to show whether that limit can be raised.
+on:
+  schedule:
+    - cron: "0 15 * * 1"  # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked --extra dev
+      - run: uv pip install --upgrade hextol
+      - run: uv run --no-sync python -c "import hextol; print('hextol', hextol.__version__)"
+      - run: uv run --no-sync pytest

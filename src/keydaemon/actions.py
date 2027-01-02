@@ -18,9 +18,11 @@ from keydaemon._types import (
     TAP_DURATION_MIN,
     TAP_STOP_CHECK,
     COLOR_AREA_LARGE,
+    COLOR_METHOD,
     COLOR_POLL_FAST,
     COLOR_POLL_INTERVAL,
 )
+from keydaemon.errors import did_you_mean
 
 
 class InputController(Protocol):
@@ -247,11 +249,26 @@ class ScrollAction:
 # ---------------------------------------------------------------------------
 
 def _check_color(
-    hex_color: str, size: tuple[int, int] | None, min_percent: float | None
+    hex_color: str, size: tuple[int, int] | None, min_percent: float | None,
+    tolerance: float | None, method: str,
 ) -> None:
     """Report a bad color check when the macro is made, not partway through a run."""
+    from hextol.distance import METHODS
+
     from keydaemon.screen import hex_to_rgb
-    hex_to_rgb(hex_color)
+    try:
+        hex_to_rgb(hex_color)
+    except ValueError:
+        raise ValueError(f'"{hex_color}" is not a color. Write it like #3A7D44') from None
+    if not isinstance(method, str) or method not in METHODS:
+        raise ValueError(
+            f'there is no method called "{method}". Use one of: {", ".join(METHODS)}.'
+            f"{did_you_mean(str(method), METHODS)}"
+        )
+    if tolerance is not None:
+        number = isinstance(tolerance, (int, float)) and not isinstance(tolerance, bool)
+        if not number or not 0 <= tolerance <= 100:
+            raise ValueError(f"tolerance goes from 0 (the exact color) to 100, got {tolerance!r}")
     if size is not None:
         width, height = size
         if width <= 0 or height <= 0:
@@ -275,13 +292,16 @@ class WaitForColorAction:
     y: int
     hex_color: str
     timeout: float | None = None  # seconds; None = wait forever
-    tolerance: int = 10
+    tolerance: float | None = None  # 0 to 100; None = the method's default
     size: tuple[int, int] | None = None  # (width, height) of an area; None = one pixel
     min_percent: float | None = None  # how much of the area must match; None = any pixel
     every: float = COLOR_POLL_INTERVAL  # seconds between looks
+    method: str = COLOR_METHOD  # how colors are compared, see screen.color_matches
 
     def __post_init__(self) -> None:
-        _check_color(self.hex_color, self.size, self.min_percent)
+        _check_color(
+            self.hex_color, self.size, self.min_percent, self.tolerance, self.method
+        )
         if not self.every > 0:
             raise ValueError(f"every must be above 0 seconds, got {self.every:g}")
         if self.every < COLOR_POLL_FAST:
@@ -297,7 +317,8 @@ class WaitForColorAction:
         started = time.monotonic()
         while not stop_requested():
             if color_matches(
-                self.x, self.y, self.hex_color, self.tolerance, self.size, self.min_percent
+                self.x, self.y, self.hex_color, self.tolerance, self.size, self.min_percent,
+                self.method,
             ):
                 return
             pause = self.every
@@ -327,14 +348,17 @@ class IfColorAction:
     hex_color: str
     then: str | None = None
     otherwise: str | None = None
-    tolerance: int = 10
+    tolerance: float | None = None  # 0 to 100; None = the method's default
     then_actions: tuple[Action, ...] | None = None
     otherwise_actions: tuple[Action, ...] | None = None
     size: tuple[int, int] | None = None  # (width, height) of an area; None = one pixel
     min_percent: float | None = None  # how much of the area must match; None = any pixel
+    method: str = COLOR_METHOD
 
     def __post_init__(self) -> None:
-        _check_color(self.hex_color, self.size, self.min_percent)
+        _check_color(
+            self.hex_color, self.size, self.min_percent, self.tolerance, self.method
+        )
         if not self.then and not self.otherwise:
             raise ValueError("if_color needs something to run: then, otherwise (TOML: else), or both")
 
@@ -345,7 +369,8 @@ class IfColorAction:
                 "Unresolved if_color branches: a resolution step was skipped before running"
             )
         matched = color_matches(
-            self.x, self.y, self.hex_color, self.tolerance, self.size, self.min_percent
+            self.x, self.y, self.hex_color, self.tolerance, self.size, self.min_percent,
+            self.method,
         )
         for action in self.then_actions if matched else self.otherwise_actions:
             if stop_requested():
