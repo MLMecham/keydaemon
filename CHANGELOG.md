@@ -2,7 +2,7 @@
 
 <!--next-version-placeholder-->
 
-## Unreleased
+## v0.5.0 (01/01/2027)
 
 - `keydaemon capture --checks` remembers the color around each click, and waits for it
   on playback before clicking. `--pictures <folder>` also saves a screenshot at each

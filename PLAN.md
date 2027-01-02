@@ -487,14 +487,15 @@ Python all read and write that same list.
    Renaming is free until 0.4.0 is published.
 
 ### 0.5.0, seeing what a macro sees
-6. **`keydaemon check`** presses nothing. It shows:
+6. Done: **`keydaemon check`** presses nothing. It shows:
    - each check's answer and the number behind it, such as "no: needs 30%, found 12%"
    - the answer for the whole `and` / `or` / `not` line, and which branch would run
    - how long each check takes, so several small boxes can be compared with one big one
    - all of that for the live screen, or for a saved screenshot. keydaemon takes the screenshots, because
      a monitor above or to the left of the main one shifts the positions in ordinary ones
-7. **`capture` writes checks.** Each click saves its color and a box around it, and waits for it on
-   playback. Saving a picture at each click is off by default, because it can show private things.
+7. Done: **`capture --checks`.** Each click saves its color and a box around it, and waits for it on
+   playback. Saving a picture at each click is off by default, because it can show private things. It
+   writes `wait_for_color` steps, which say what they were waiting for when they give up.
 
 ### The GUI, if the chart page proves useful
 It is a builder and a debugger for the same files.
