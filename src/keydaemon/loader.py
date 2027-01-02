@@ -460,7 +460,7 @@ def _table_kind(table: dict[str, Any]) -> str:
 
 def _key_hint(key: str, known: Iterable[str]) -> str:
     """did_you_mean() that also knows words people may bring from elsewhere."""
-    other = {"then": "do", "every": "check_every", "timeout": "wait_up_to", "wait_up_to": "wait_up_to", "times": "repeat", "elif": "else_if"}
+    other = {"then": "do", "every": "check_every", "timeout": "wait_up_to", "within": "wait_up_to", "times": "repeat", "elif": "else_if"}
     return f' Did you mean "{other[key]}"?' if other.get(key) in known else did_you_mean(key, known)
 
 
