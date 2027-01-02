@@ -474,9 +474,44 @@ is refused), logs to `keydaemon.log`. Liveness probing on Windows uses ctypes
 - Also find a color and click it, and window-relative positions with optional resize (Windows first).
 - **Stage 3, make decisions:** `restart`, timeout choices, and `if_color` with then/else.
 - Also a run log, `keydaemon check`, and `keydaemon status` (what is armed, on which key, and conflicts).
-- hextol adds `matches_across`.
+- Ignore one-frame flickers: require several matching reads in a row (see the split below).
 - **Stage 4, work together (v2):** named macros, watchers that stop or start others, an input lock with mouse return, and hold mode.
 - **Stage 5, GUI (v3):** dry run, drag and drop editor, recorder with typed text off by default, and starter templates.
+
+### What hextol owns, and what keydaemon owns
+**Rule:** hextol judges colors it is handed. It has no screen, clock or input. keydaemon reads the
+screen, waits, remembers earlier frames, and clicks. Checked against hextol 0.4.0 and
+keydaemon 0.3.0.
+
+**keydaemon can build now, with hextol 0.4.0 as it is:**
+1. Use hextol for `color_matches`, with `method="channel"` and `tolerance / 255 * 100`. That gives
+   the same answers as today. hextol's own defaults don't: they call `#F0F0F0` white.
+2. Read only the box being searched. `get_region` copies every monitor first: about 220 ms for a
+   300x150 box, against 6 ms for the box alone.
+3. Find a color in a box and click it. Move with `jitter=False`, or a small target can be missed.
+   Keep boxes to about 800x600, because a search can't be interrupted partway.
+4. `capture` saves the color and a box for each click.
+5. `keydaemon check`, then the editor.
+
+**hextol's list.** Add one only when its trigger happens, and group them into 0.5.0:
+
+| Item | Trigger |
+|---|---|
+| Bug: a 2px border beats a small button in `find_color` | Now |
+| Bug: an empty image matches under `all`, and crashes under `average` | Now |
+| Bug: GUI tests skip with "no display available" when Tcl fails to read its own files | Now |
+| `find_all`, with the size of each patch | Find-and-click meets two matches, or clicks a stray pixel |
+| `explain` for regions: average distance, and the share of pixels that passed | `keydaemon check` starts |
+| `closest`: best match from a named list | A second macro needs it |
+| How different two regions are | The first "wait until this changes" macro |
+| `matches_across` | Counting matches in a row proves too simple, twice |
+| Faster searches of photo-like regions | A real box takes over about 250 ms |
+
+**Split or moved:**
+- **Flicker:** keydaemon counts matching reads in a row. It owns the timing, and needs no new hextol
+  function for it. `wait_for_color` reads once a second, so that has to get faster first.
+- **Area changed:** hextol compares two regions. keydaemon keeps the earlier one and decides when to look.
+- **Explain:** hextol gives the numbers, and keydaemon words the message.
 
 ### Suggested cut: everything below is optional
 Each stage is its own release, and nothing in Core may depend on it.
@@ -487,6 +522,6 @@ Each stage is its own release, and nothing in Core may depend on it.
 
 ### Unscheduled
 - keydaemon: controller triggers (reading only), image search, mouse resume, and Mac and Linux window support.
-- hextol: area changed, hue matching, circles, and a numpy fast path.
+- hextol: circles, and a numpy fast path. The rest is in the split below.
 - Not planned: password vaults and a mid-macro pause.
 - `.do(builder, as_name=...)`: accept another MacroBuilder by saving it as its own TOML first.
