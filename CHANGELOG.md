@@ -2,7 +2,7 @@
 
 <!--next-version-placeholder-->
 
-## Unreleased
+## v0.4.0 (01/01/2027)
 
 - Macros can decide between several things. Name what to look for under `[checks]`,
   then use the names in `if`, `else_if` and `else` steps, joined with `and`, `or` and

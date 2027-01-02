@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "keydaemon"
-version = "0.3.0"
+version = "0.4.0"
 description = "Background daemon for keyboard/mouse automation, for gamers and developers"
 readme = "README.md"
 license = { file = "LICENSE" }
