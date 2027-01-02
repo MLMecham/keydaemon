@@ -464,41 +464,116 @@ is refused), logs to `keydaemon.log`. Liveness probing on Windows uses ctypes
 
 **Goal:** a light tool that reacts to the screen and is easy to make macros with. TOML is the saved format; Python is for logic.
 
-### Core
-- **Stage 0, housekeeping (hextol first, then keydaemon):** work on branches with pull requests, and run tests and ruff on GitHub.
-- Pushing a version tag (`v0.2.0`) publishes to PyPI with trusted publishing. Try TestPyPI first.
-- Commit the scheduler fix, decide on `idea.txt`, and clean up `CONTRIBUTING.md`.
-- **Stage 1, fix and release (v1):** hextol gets a custom match threshold, `step` and `find_color`.
-- keydaemon: `load()` keeps hotkeys, text triggers leave the listener thread, and `keydaemon stop` releases held keys.
-- **Stage 2, see the screen:** matching through hextol, and a faster way to read whole regions (display scaling and second monitors are done).
-- Also find a color and click it, and window-relative positions with optional resize (Windows first).
-- **Stage 3, make decisions:** `restart`, timeout choices, and `if_color` with then/else.
-- Also a run log, `keydaemon check`, and `keydaemon status` (what is armed, on which key, and conflicts).
-- Ignore one-frame flickers: require several matching reads in a row (see the split below).
-- **Stage 4, work together (v2):** named macros, watchers that stop or start others, an input lock with mouse return, and hold mode.
-- **Stage 5, GUI (v3):** dry run, drag and drop editor, recorder with typed text off by default, and starter templates.
+A macro is a list of steps, and some steps make choices. The command line, `capture`, the GUI and
+Python all read and write that same list.
+
+### 0.4.0, making choices
+1. **Fixes first.**
+   - The emergency stop check walks a macro once, so a loop that holds one more key of the combo on
+     each pass gets through. It has to follow repeats too.
+   - A text trigger macro that hits an error can leave a key held down.
+   - Mistakes in a macro file give one clear sentence instead of a Python error.
+   - Misspelled settings are reported instead of ignored.
+2. **A throwaway chart page.** One HTML file that shows three macros (a loop with branches, a
+   30-step recording, and a long if/else chain) top to bottom, left to right, and as a plain list.
+   It tests the file format below and decides whether the GUI is worth building. Not shipped.
+3. **Matching.** `tolerance` moves to hextol's 0 to 100 scale. The default of 4 matches the same colors
+   as 10 out of 255 did. `method=` picks `channel` (the default), `euclidean`, `hue` and so on, and hue
+   gets its own default tolerance. Tests record the expected answers for each method, a scheduled run
+   tries the newest hextol, and the requirement gets an upper limit again (`<0.5`).
+4. **Checks and if steps,** described below.
+5. **Name review, then release.** Renaming is free until then. Ask someone else what they think each
+   word in an example file does.
+
+### 0.5.0, seeing what a macro sees
+6. **`keydaemon check`** presses nothing. It shows:
+   - each check's answer and the number behind it, such as "no: needs 30%, found 12%"
+   - the answer for the whole `and` / `or` / `not` line, and which branch would run
+   - how long each check takes, so several small boxes can be compared with one big one
+   - all of that for the live screen, or for a saved screenshot. keydaemon takes the screenshots, because
+     a monitor above or to the left of the main one shifts the positions in ordinary ones
+7. **`capture` writes checks.** Each click saves its color and a box around it, and waits for it on
+   playback. Saving a picture at each click is off by default, because it can show private things.
+
+### The GUI, if the chart page proves useful
+It is a builder and a debugger for the same files.
+8. **View only:** `keydaemon show`, with each check's answer and timing on the chart.
+9. **Recordings:** step through the saved pictures, seeing each click and which checks were true.
+10. **The editor.**
+    - Steps are added with + buttons and the chart arranges itself. There are no free arrows: a part that
+      two branches share is a saved macro, shown in both places.
+    - Runs of plain steps fold into one shape that opens in place. A saved macro opens in its own tab.
+    - A panel lists the checks, linked to the boxes that use them.
+    - Saving edits the original file, keeping its comments and settings (`tomlkit`). Today's export code
+      would lose comments, and would turn a disabled macro back on.
+    - React in its own window, built ahead of time so nobody needs Node. It is a second package in this
+      repo, installed with `pip install "keydaemon[gui]"`.
+    - Its local server answers only this computer, and needs a secret made fresh at each start.
+
+### How checks and if steps work
+Names here are drafts until the name review.
+
+```toml
+[checks]
+in_menu    = "800,400,200x80:#3B82F6:min=50%"
+health_ok  = "100,900,300x50:#3A7D44:min=30%"
+enemy      = "900,300,400x300:#C0392B:min=1%"
+bite       = "900,500,60x60:#C0392B:min=5%"
+
+[actions]
+sequence = [
+    "tap:f",
+    { if = "in_menu", do = ["tap:esc", "skip:rest"] },
+    { if = "not health_ok", do = ["tap:1", "wait:1"] },
+    { else_if = "enemy", do = "attack" },
+    { else = "tap:w" },
+    { if = "bite", within = 20, do = "reel" },
+    { repeat = 3, do = ["tap:e", "wait:0.5"] },
+]
+```
+
+- **`if`, `else_if`, `else`:** only the first match runs, then the list carries on. `do` is a step, a saved
+  macro's name, or a list that can hold more ifs.
+- **`and`, `or`, `not`** join check names. Mixing `and` with `or` needs parentheses. Looking stops as soon as
+  the answer is known, and each check is read at most once per decision.
+- **`within = 20`** looks for up to 20 seconds. Running out of time is the same as "no".
+- **`repeat = 3`** repeats a section. It takes whole numbers from 1 up, not forever.
+- **`skip:rest`** is `continue` in a for loop: skip to the next round of the nearest repeat, or of the macro.
+  In a macro run by another, it ends only that macro, so a macro means the same thing wherever it is used.
+- **Checks belong to their file.** A macro run by another uses its own.
+- **`max=` is left out.** `not health_ok` does the same job. Either one is also true when the bar isn't on
+  the screen at all, so pair it with a check that the game is showing.
+- The one-line `if_color:` and `wait_for_color:` steps keep working, but get no more options.
+
+### Later, when a macro needs it
+- `restart`: try a macro that doesn't loop again, stopping after 10 tries by default.
+- A cooldown that doesn't pause everything else. Until then, `wait` inside `do` covers it.
+- Moving to the spot where a color was found, and window-relative positions (Windows first).
+- Ignoring one-frame flickers: several matching reads in a row.
+- A run log, and `keydaemon status` (what is armed, on which key, and conflicts).
+- Watchers that stop or start other macros, an input lock with mouse return, and hold mode.
+- A Windows installer for people who don't use Python.
+- Faster comparisons: let Pillow count the colors first, then numpy or Rust. Not a GPU, because small boxes
+  would spend longer travelling to it than being compared.
 
 ### What hextol owns, and what keydaemon owns
 **Rule:** hextol judges colors it is handed. It has no screen, clock or input. keydaemon reads the
-screen, waits, remembers earlier frames, and clicks. Checked against hextol 0.4.0 and
-keydaemon 0.3.0.
+screen, waits, remembers earlier frames, and clicks.
 
-**keydaemon can build now, with hextol 0.4.0 as it is:**
+**Built on hextol as it is:**
 1. Done: `color_matches` uses hextol, with `method="channel"` and `tolerance / 255 * 100`. That gives
    the same answers as before. hextol's own defaults don't: they call `#F0F0F0` white.
 2. Done: `get_region` copies only the box on Windows. A 300x150 box went from about 230 ms to 20 ms.
-3. Find a color in a box and click it. Move with `jitter=False`, or a small target can be missed.
+3. Later: find a color in a box and click it. Move with `jitter=False`, or a small target can be missed.
    Keep boxes to about 800x600, because a search can't be interrupted partway.
-4. `capture` saves the color and a box for each click.
-5. `keydaemon check`, then the editor.
 
 **hextol's list.** Add one only when its trigger happens, and group them into 0.5.0:
 
 | Item | Trigger |
 |---|---|
-| Bug: a 2px border beats a small button in `find_color` | Now |
-| Bug: an empty image matches under `all`, and crashes under `average` | Now |
-| Bug: GUI tests skip with "no display available" when Tcl fails to read its own files | Now |
+| Bug: a 2px border beats a small button in `find_color` | Done in 0.4.1 |
+| Bug: an empty image matches under `all`, and crashes under `average` | Done in 0.4.1 |
+| Bug: GUI tests skip with "no display available" when Tcl fails to read its own files | Done in 0.4.1 |
 | `find_all`, with the size of each patch | Find-and-click meets two matches, or clicks a stray pixel |
 | `explain` for regions: average distance, and the share of pixels that passed | `keydaemon check` starts |
 | `closest`: best match from a named list | A second macro needs it |
@@ -521,6 +596,6 @@ Each stage is its own release, and nothing in Core may depend on it.
 
 ### Unscheduled
 - keydaemon: controller triggers (reading only), image search, mouse resume, and Mac and Linux window support.
-- hextol: circles, and a numpy fast path. The rest is in the split below.
+- hextol: circles, and a numpy fast path. The rest is in the list above.
 - Not planned: password vaults and a mid-macro pause.
 - `.do(builder, as_name=...)`: accept another MacroBuilder by saving it as its own TOML first.
