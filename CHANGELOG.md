@@ -9,6 +9,14 @@
 - `keydaemon.screen.get_region` is much faster for small areas on Windows, because
   it no longer copies every monitor first.
 - Colors can be written in the short form, like `#3BF`.
+- `if_color` and `wait_for_color` can check an area instead of one pixel:
+  `if_color:100,900,300x50:#C0392B:min=30%:else=heal`. Without `min`, one matching
+  pixel is enough.
+- `if_color` can run one step without a saved macro: `then=tap:h`.
+- `wait_for_color` checks every 0.5 seconds instead of every second, and
+  `every=0.2` changes that.
+- Fixed: a `wait_for_color` timeout ran long, because time spent reading the screen
+  wasn't counted.
 
 ## v0.3.0 (01/01/2027)
 

@@ -63,16 +63,22 @@ def _region_image(x: int, y: int, width: int, height: int) -> Image.Image:
     return ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True).convert("RGB")
 
 
-def color_matches(x: int, y: int, hex_color: str, tolerance: int = 10) -> bool:
+def color_matches(
+    x: int, y: int, hex_color: str, tolerance: int = 10,
+    size: tuple[int, int] | None = None, min_percent: float | None = None,
+) -> bool:
     """Whether the pixel at (x, y) is close to hex_color.
 
-    Red, green and blue must each be within ``tolerance`` (0 to 255).
+    Red, green and blue must each be within ``tolerance`` (0 to 255). With ``size``,
+    (width, height), it checks the area whose top-left corner is (x, y): one matching
+    pixel is enough, or ``min_percent`` of them if that is given.
     """
+    sample = get_pixel_color(x, y) if size is None else _region_image(x, y, *size)
     # hextol measures 0 to 100. Its default method compares overall distance instead,
     # which is looser: it would call #F0F0F0 white.
     return is_match(
-        get_pixel_color(x, y), hex_color, tolerance=min(tolerance, 255) / 255 * 100,
-        method="channel",
+        sample, hex_color, tolerance=min(tolerance, 255) / 255 * 100, method="channel",
+        aggregate="any" if min_percent is None else min_percent / 100,
     )
 
 

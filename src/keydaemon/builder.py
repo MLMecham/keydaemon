@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from keydaemon._types import LOOP_FOREVER
+from keydaemon._types import COLOR_POLL_INTERVAL, LOOP_FOREVER
 from keydaemon.actions import (
     Action,
     ClickAction,
@@ -206,14 +206,26 @@ class MacroBuilder:
         hex_color: str,
         timeout: float | None = None,
         tolerance: int = 10,
+        *,
+        size: tuple[int, int] | None = None,
+        min_percent: float | None = None,
+        every: float = COLOR_POLL_INTERVAL,
     ) -> MacroBuilder:
-        """Wait until a pixel matches a color, checking once a second.
+        """Wait until a pixel matches a color, checking every half second.
+
+        `every` changes how often it checks, in seconds.
 
         Red, green and blue must each be within `tolerance` (0-255). If `timeout`
         seconds pass first, the macro stops with an error.
+
+        `size=(width, height)` checks an area with its top-left corner at (x, y). One
+        matching pixel is enough, or `min_percent=30` needs 30% of the area to match.
         """
         self._actions.append(
-            WaitForColorAction(x=x, y=y, hex_color=hex_color, timeout=timeout, tolerance=tolerance)
+            WaitForColorAction(
+                x=x, y=y, hex_color=hex_color, timeout=timeout, tolerance=tolerance,
+                size=size, min_percent=min_percent, every=every,
+            )
         )
         return self
 
@@ -225,16 +237,24 @@ class MacroBuilder:
         then: str | None = None,
         otherwise: str | None = None,
         tolerance: int = 10,
+        *,
+        size: tuple[int, int] | None = None,
+        min_percent: float | None = None,
     ) -> MacroBuilder:
-        """Check a pixel once and run the saved macro `then` if it matches, or
-        `otherwise` if it doesn't. Leave one out to do nothing on that side.
+        """Check a pixel once and run `then` if it matches, or `otherwise` if it
+        doesn't. Leave one out to do nothing on that side. Each is a saved macro's
+        name ("heal") or one step written as in a macro file ("tap:h").
+
+        `size=(width, height)` checks an area with its top-left corner at (x, y). One
+        matching pixel is enough, or `min_percent=30` needs 30% of the area to match.
 
         Never waits (see wait_for_color for that); put it in a loop to keep
-        checking. Branches are references resolved exactly like .do().
+        checking. Macro names are references resolved exactly like .do().
         """
         self._actions.append(
             IfColorAction(
-                x=x, y=y, hex_color=hex_color, then=then, otherwise=otherwise, tolerance=tolerance
+                x=x, y=y, hex_color=hex_color, then=then, otherwise=otherwise, tolerance=tolerance,
+                size=size, min_percent=min_percent,
             )
         )
         return self

@@ -165,9 +165,27 @@ def test_wait_for_color_returns_when_match():
 def test_wait_for_color_times_out():
     ctrl = _ctrl()
     with patch("keydaemon.screen.color_matches", return_value=False):
-        with patch("keydaemon.actions.time.sleep"):
-            with pytest.raises(TimeoutError):
-                WaitForColorAction(x=0, y=0, hex_color="#FF0000", timeout=1.0).execute(ctrl)
+        with pytest.raises(TimeoutError):
+            WaitForColorAction(x=0, y=0, hex_color="#FF0000", timeout=0.05).execute(ctrl)
+
+
+@pytest.mark.parametrize("every, looks", [(0.1, range(3, 7)), (10, range(2, 3))])
+def test_wait_for_color_looks_as_often_as_asked(every, looks):
+    # Once at the start, then every `every` seconds, and once more at the timeout.
+    with patch("keydaemon.screen.color_matches", return_value=False) as look:
+        with pytest.raises(TimeoutError):
+            WaitForColorAction(0, 0, "#FF0000", timeout=0.4, every=every).execute(_ctrl())
+    assert look.call_count in looks
+
+
+def test_wait_for_color_stops_during_a_long_pause():
+    import time
+    started = time.monotonic()
+    with patch("keydaemon.screen.color_matches", return_value=False):
+        WaitForColorAction(0, 0, "#FF0000", every=60).execute(
+            _ctrl(), lambda: time.monotonic() - started > 0.1
+        )
+    assert time.monotonic() - started < 2
 
 
 def test_press_keyboard_marks_held_and_release_clears():

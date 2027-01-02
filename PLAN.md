@@ -508,7 +508,7 @@ keydaemon 0.3.0.
 
 **Split or moved:**
 - **Flicker:** keydaemon counts matching reads in a row. It owns the timing, and needs no new hextol
-  function for it. `wait_for_color` reads once a second, so that has to get faster first.
+  function for it. `wait_for_color` takes `every=` for how often to look.
 - **Area changed:** hextol compares two regions. keydaemon keeps the earlier one and decides when to look.
 - **Explain:** hextol gives the numbers, and keydaemon words the message.
 

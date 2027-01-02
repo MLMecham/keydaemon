@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +12,7 @@ else:
     import tomli as tomllib  # type: ignore[no-redef]
 
 from keydaemon._paths import macro_path, macros_dir
-from keydaemon._types import LOOP_FOREVER
+from keydaemon._types import COLOR_POLL_INTERVAL, LOOP_FOREVER
 from keydaemon.actions import (
     Action,
     ClickAction,
@@ -81,11 +82,7 @@ def _parse_action(raw: str, source_path: Path, seen: set[str]) -> list[Action]:
         return [ScrollAction(amount=amount, horizontal=horizontal)]
 
     if verb == "wait_for_color":
-        coords = parts[1].split(",")
-        x, y = int(coords[0]), int(coords[1])
-        hex_color = parts[2]
-        timeout = float(parts[3]) if len(parts) > 3 else None
-        return [WaitForColorAction(x=x, y=y, hex_color=hex_color, timeout=timeout)]
+        return [_parse_wait_for_color(raw, parts)]
 
     if verb == "if_color":
         return [_resolve_branches(_parse_if_color(raw, parts), source_path, seen)]
@@ -103,31 +100,84 @@ def _parse_action(raw: str, source_path: Path, seen: set[str]) -> list[Action]:
     raise ValueError(f"Unknown action verb: {verb!r} in {raw!r}")
 
 
-def _parse_if_color(raw: str, parts: list[str]) -> IfColorAction:
-    """Parse 'if_color:x,y:#hex:then=macro:else=macro' (either branch optional)."""
-    branches: dict[str, str] = {}
+def _parse_area(raw: str, parts: list[str]) -> tuple[int, int, tuple[int, int] | None]:
+    """Parse 'x,y' (one pixel) or 'x,y,300x50' (an area and its size)."""
+    found = re.fullmatch(
+        r"\s*(-?\d+)\s*,\s*(-?\d+)\s*(?:,\s*(\d+)\s*[xX]\s*(\d+)\s*)?", parts[1]
+    ) if len(parts) > 2 else None
+    if not found:
+        raise ValueError(
+            f"Bad color check {raw!r} (expected a pixel like 120,980:#C0392B "
+            f"or an area like 100,900,300x50:#C0392B)"
+        )
+    x, y, width, height = found.groups()
+    return int(x), int(y), (int(width), int(height)) if width else None
+
+
+def _parse_percent(text: str) -> float:
+    return float(text.strip().removesuffix("%"))
+
+
+def _parse_wait_for_color(raw: str, parts: list[str]) -> WaitForColorAction:
+    """Parse 'wait_for_color:area:#hex', then any of min=30%, every=0.2 and a timeout."""
+    x, y, size = _parse_area(raw, parts)
+    options: dict[str, float] = {}
     for part in parts[3].split(":") if len(parts) > 3 else []:
-        side, _, name = part.partition("=")
-        side, name = side.strip(), name.strip()
-        if side not in ("then", "else") or not name or side in branches:
+        name, equals, value = part.partition("=")
+        name = name.strip() if equals else "timeout"  # a plain number is the timeout
+        try:
+            if name not in ("timeout", "every", "min") or name in options:
+                raise ValueError
+            options[name] = _parse_percent(value) if name == "min" else float(value or part)
+        except ValueError:
             raise ValueError(
-                f"Bad if_color branch {part!r} in {raw!r} "
-                f"(expected then=macro_name and/or else=macro_name, once each)"
+                f"Bad wait_for_color option {part!r} in {raw!r} "
+                f"(expected timeout=30, every=0.2 or min=30%, once each)"
+            ) from None
+    return WaitForColorAction(
+        x=x, y=y, hex_color=parts[2], size=size, timeout=options.get("timeout"),
+        min_percent=options.get("min"), every=options.get("every", COLOR_POLL_INTERVAL),
+    )
+
+
+def _parse_if_color(raw: str, parts: list[str]) -> IfColorAction:
+    """Parse 'if_color:area:#hex:min=30%:then=branch:else=branch'.
+
+    min and either branch can be left out. A branch is a macro's name or one step.
+    """
+    x, y, size = _parse_area(raw, parts)
+    options: dict[str, str] = {}
+    # A step has ":" in it too, so only split where the next option starts.
+    rest = re.split(r":(?=\s*(?:then|else|min)\s*=)", parts[3]) if len(parts) > 3 else []
+    for part in rest:
+        name, _, value = part.partition("=")
+        name = name.strip()
+        if name not in ("then", "else", "min") or not value.strip() or name in options:
+            raise ValueError(
+                f"Bad if_color option {part!r} in {raw!r} (expected then=, else= or min=30%, "
+                f"once each, where then and else are a macro name or one step like tap:h)"
             )
-        branches[side] = name
-    if not branches:
-        raise ValueError(f"if_color needs then=macro_name and/or else=macro_name: {raw!r}")
-    x, y = parts[1].split(",")
+        options[name] = value.lstrip() if ":" in value else value.strip()
     return IfColorAction(
-        x=int(x), y=int(y), hex_color=parts[2],
-        then=branches.get("then"), otherwise=branches.get("else"),
+        x=x, y=y, hex_color=parts[2], size=size,
+        min_percent=_parse_percent(options["min"]) if "min" in options else None,
+        then=options.get("then"), otherwise=options.get("else"),
     )
 
 
 def _resolve_branches(action: IfColorAction, source_path: Path, seen: set[str]) -> IfColorAction:
     """Load both branches' actions, with the same cycle and profile checks as do:."""
-    def load(name: str | None) -> tuple[Action, ...]:
-        return tuple(_load_do(name, source_path, seen)) if name else ()
+    def load(branch: str | None) -> tuple[Action, ...]:
+        if not branch:
+            return ()
+        if ":" not in branch:
+            return tuple(_load_do(branch, source_path, seen))
+        if branch.lower().startswith("if_color:"):
+            raise ValueError(
+                f"An if_color can't go straight inside another: {branch!r}. "
+                f"Save it as its own macro and use that macro's name"
+            )
+        return tuple(_parse_action(branch, source_path, seen))
 
     return replace(
         action,
