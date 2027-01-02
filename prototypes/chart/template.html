@@ -70,6 +70,7 @@ main { position: relative; overflow: auto; }
 .check.linked { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
 .check .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
 .check small { color: var(--soft); display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.check .top span { overflow-wrap: anywhere; }
 .check i { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--line); flex: none; }
 .check button { min-width: 48px; padding: 2px 8px; }
 .check button[aria-pressed=true] { background: var(--green-bg); border-color: var(--green); color: var(--green); }
@@ -121,10 +122,17 @@ const holds = expr => typeof expr === "string" ? state.yes.has(expr)
 // Which nodes and branches one pass would go through, with the answers chosen on the right.
 function trace(macro) {
   const on = new Set(["start"]);
+  let skipped = false;  // on the way out of a round because of "skip the rest"
   const walk = nodes => nodes.every(n => {
     on.add("n" + n.id);
-    if (n.t === "skip" || n.t === "stop") return false;
-    if (n.t === "repeat") { const done = walk(n.body); if (done) on.add("n" + n.id + "x"); return done; }
+    if (n.t === "skip") { skipped = true; return false; }
+    if (n.t === "stop") return false;
+    if (n.t === "repeat") {  // it catches a skip: that only ends one round of it
+      const done = walk(n.body) || skipped;
+      skipped = false;
+      if (done) on.add("n" + n.id + "x");
+      return done;
+    }
     if (n.t !== "if") return true;
     let i = n.branches.findIndex(b => b.cond === null || holds(b.expr));
     for (let j = 0; j < (i < 0 ? n.branches.length : i + 1); j++) on.add(`n${n.id}c${j}`);
@@ -134,7 +142,7 @@ function trace(macro) {
     if (done) on.add(`n${n.id}b${i}x`);
     return done;
   });
-  if (walk(macro.body)) on.add("end");
+  if (walk(macro.body) || skipped) on.add("end");
   return on;
 }
 
@@ -153,14 +161,17 @@ function folded(nodes) {
 function runTitle(steps) {
   const some = (verb, one) => { const k = steps.filter(s => s.verb === verb).length; return k ? `${k} ${one}${k > 1 ? "s" : ""}` : ""; };
   const seconds = steps.reduce((total, s) => total + s.seconds, 0);
-  return [some("click", "click"), some("tap", "key"), some("move_by", "move"), seconds ? `${+seconds.toFixed(1)} s` : ""].filter(Boolean).join(", ") || `${steps.length} steps`;
+  const shown = ["click", "tap", "move_by", "wait"];
+  const more = steps.filter((s, i) => !shown.includes(s.verb) && !(s.verb === "move_to" && steps[i + 1]?.verb === "click")).length;
+  const parts = [some("click", "click"), some("tap", "key"), some("move_by", "move"), seconds ? `${+seconds.toFixed(1)} s` : ""].filter(Boolean);
+  return (parts.length ? parts.join(", ") + (more ? ` + ${more} more` : "") : `${steps.length} steps`);
 }
 
 // ---- Layout. "m" is the direction the macro flows in, "c" is across it. ----
 const GAP = 30, SIDE = 34;
 const pen = document.createElement("canvas").getContext("2d");
 const textWidth = (text, bold) => { pen.font = `${bold ? 600 : 400} 14px system-ui, "Segoe UI", sans-serif`; return pen.measureText(text).width; };
-let across = false;
+let across = false, repeats = 0;  // repeats: how many repeat sections we are inside
 
 function box(kind, text, extra = {}) {
   const lines = extra.lines || [text];
@@ -180,7 +191,7 @@ function layNode(n) {
   if (n.t === "step") return box("step", n.text, { key });
   if (n.t === "macro") return box("macro", n.name, { key, macro: n.name });
   if (n.t === "stop") return { ...box("stop", n.text, { key }), ends: true };
-  if (n.t === "skip") return { ...box("skip", "Skip the rest", { key, back: true }), ends: true };
+  if (n.t === "skip") return { ...box("skip", repeats ? "Next round of this repeat" : "Skip the rest", { key, back: !repeats }), ends: true };
   if (n.t === "run") {
     const open = state.open.has(n.id);
     const title = runTitle(n.steps);
@@ -208,11 +219,15 @@ function laySeq(nodes) {
   return out;
 }
 
+const skips = nodes => nodes.some(n => n.t === "skip" || (n.branches || []).some(b => skips(b.body)));
+
 function layRepeat(n, key) {
+  repeats++;
   const inner = laySeq(n.body), before = across ? 20 : 34, pad = 18;
   const least = textWidth(`Repeat ${n.times} times`, true) + 30;
+  repeats--;
   const sideTop = across ? 32 : Math.max(pad, least - inner.axis);  // the label fits beside the line
-  const out = { m: inner.m + before + pad, c: inner.c + sideTop + (across ? pad : sideTop), axis: inner.axis + sideTop, ends: inner.ends, items: [], wires: [] };
+  const out = { m: inner.m + before + pad, c: inner.c + sideTop + (across ? pad : sideTop), axis: inner.axis + sideTop, ends: inner.ends && !skips(n.body), items: [], wires: [] };
   out.items.push({ kind: "group", text: `Repeat ${n.times} times`, m: 0, c: 0, mw: out.m, cw: out.c });
   out.wires.push({ pts: [[0, out.axis], [before, out.axis]], arrow: true, key });
   add(out, inner, before, sideTop);
@@ -263,7 +278,7 @@ function layLadder(n, key) {
   rows.forEach(({ b, i, head, part }) => {
     if (i) { out.wires.push({ pts: [[asked, out.axis], [out.m + GAP, out.axis]], arrow: true, key: `${key}c${i}`, label: "no", at: [asked + 12, out.axis] }); out.m += GAP; }
     asked = out.m + head.m;
-    const middle = out.m + head.m / 2, one = part.items.length === 1;
+    const middle = out.m + head.m / 2, one = part.items.length === 1 && part.m <= head.m;
     const top = one ? middle - part.m / 2 : middle + 20, c = from + part.axis;
     add(out, head, out.m, out.axis - head.axis);
     out.wires.push({ pts: one ? [[middle, out.axis + head.c / 2], [middle, from]] : [[middle, out.axis + head.c / 2], [middle, c], [top, c]], arrow: true, key: `${key}b${i}`, label: b.cond === null ? "" : "yes", at: [middle, widest + 22] });
@@ -274,6 +289,7 @@ function layLadder(n, key) {
   const last = n.branches.length, end = out.m + 20;
   joins.forEach(([pts, i]) => out.wires.push({ pts: [...pts, [pts.at(-1)[0], rail], [end, rail], [end, out.axis], [end + 14, out.axis]], key: `${key}b${i}x` }));
   if (n.branches.at(-1).cond !== null) out.wires.push({ pts: [[asked, out.axis], [end + 14, out.axis]], key: `${key}b${last}`, label: "no", at: [asked + 12, out.axis] });
+  out.ends = !joins.length && n.branches.at(-1).cond === null;
   out.m = end + 14;
   out.c = rail + 6;
   return out;
@@ -287,7 +303,7 @@ function layMacro(macro) {
   const out = { m: 0, c: axis + Math.max(start.c / 2, inner.c - inner.axis, last.c / 2), axis, items: [], wires: [] };
   const first = macro.body[0];
   add(out, start, 0, axis - start.axis);
-  out.wires.push({ pts: [[start.m, axis], [start.m + GAP, axis]], arrow: true, key: "n" + first.id });
+  if (first) out.wires.push({ pts: [[start.m, axis], [start.m + GAP, axis]], arrow: true, key: "n" + first.id });
   const top = start.m + GAP;
   add(out, inner, top, axis - inner.axis);
   out.m = top + inner.m + GAP;
@@ -295,11 +311,13 @@ function layMacro(macro) {
   add(out, last, out.m, axis - last.axis);
   if (loops) out.wires.push({ pts: [[out.m + last.m / 2, axis - last.axis], [out.m + last.m / 2, 8], [start.m / 2, 8], [start.m / 2, axis - start.axis]], arrow: true, key: "end", back: true });
   out.m += last.m;
-  // Each "skip the rest" goes back to the start along the far side.
+  // "Skip the rest" goes to the end of the round along the far side, if nothing is in the way.
   let rail = out.c + 18;
+  const end = out.items.find(i => i.key === "end");
   out.items.filter(i => i.back).forEach(i => {
     const c = i.c + i.cw / 2, below = i.m + i.mw + 9;
-    out.wires.push({ pts: [[i.m + i.mw, c], [below, c], [below, rail], [start.m / 2, rail], [start.m / 2, axis + start.axis]], arrow: true, key: i.key, back: true });
+    if (out.items.some(o => o !== i && o.kind !== "group" && o.c + o.cw > c && o.m <= below && o.m + o.mw >= below)) return;
+    out.wires.push({ pts: [[i.m + i.mw, c], [below, c], [below, rail], [end.m + end.mw / 2, rail], [end.m + end.mw / 2, end.c + end.cw]], arrow: true, key: i.key, back: true });
     rail += 14;
   });
   out.c = rail;
@@ -351,8 +369,8 @@ function drawChart(macro, on) {
   zoom();
 }
 function act(e, i) {
-  const go = i.macro ? () => open(i.macro) : i.run ? () => { state.open.has(i.run) ? state.open.delete(i.run) : state.open.add(i.run); draw(); } : null;
-  if (go) { e.tabIndex = 0; e.setAttribute("role", "button"); e.onclick = go; e.onkeydown = k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } }; e.title = i.macro ? "Open this macro" : "Open or fold these steps"; }
+  const go = byName[i.macro] ? () => open(i.macro) : i.run ? () => { state.open.has(i.run) ? state.open.delete(i.run) : state.open.add(i.run); draw(); } : null;
+  if (go) { e.dataset.focus = i.macro || i.run; e.tabIndex = 0; e.setAttribute("role", "button"); e.onclick = go; e.onkeydown = k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } }; e.title = i.macro ? "Open this macro" : "Open or fold these steps"; }
   if (i.uses) { e.dataset.uses = i.uses.join(" "); e.onmouseenter = () => link(i.uses); e.onmouseleave = () => link([]); }
 }
 function link(uses) { document.querySelectorAll(".check").forEach(c => c.classList.toggle("linked", uses.includes(c.dataset.name))); }
@@ -369,7 +387,7 @@ function drawList(macro, on) {
       });
       else if (n.t === "repeat") row("repeat", `Repeat ${n.times} times`, key).append(list(n.body));
       else if (n.t === "macro") row("macro", `Run ${n.name}`, key, { macro: n.name });
-      else row(n.t, n.t === "skip" ? "Skip the rest and start again" : n.text, key);
+      else row(n.t, n.t === "skip" ? "Skip the rest of this round" : n.text, key);
     });
     return ol;
   };
@@ -403,13 +421,18 @@ function fit() {
 function open(name) { state.macro = name; state.zoom = 1; draw(); $("main").scrollTo(0, 0); }
 
 function draw() {
+  const focus = document.activeElement?.dataset.focus;
+  render();
+  if (focus) [...document.querySelectorAll("[data-focus]")].find(e => e.dataset.focus === focus)?.focus({ preventScroll: true });
+}
+function render() {
   const macro = byName[state.macro], on = trace(macro), list = state.view === "list";
   $("title").textContent = macro.name;
   $("facts").textContent = [macro.description, macro.hotkey && `starts with ${macro.hotkey.toUpperCase()}`, macro.exit_key && `quits with ${macro.exit_key.toUpperCase()}`, macro.repeat === -1 ? "repeats until stopped" : macro.repeat > 1 && `runs ${macro.repeat} times`].filter(Boolean).join(" · ");
   const nav = $("names"); nav.replaceChildren();
   [["Compare these", true], ["Macros they use", false]].forEach(([title, main]) => {
     nav.append(el("h2", "", title));
-    MACROS.filter(m => m.main === main).forEach(m => { const b = el("button", "", m.name); b.setAttribute("aria-pressed", m.name === state.macro); b.onclick = () => open(m.name); nav.append(b); });
+    MACROS.filter(m => m.main === main).forEach(m => { const b = el("button", "", m.name); b.dataset.focus = "nav " + m.name; b.setAttribute("aria-pressed", m.name === state.macro); b.onclick = () => open(m.name); nav.append(b); });
   });
   document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === state.view));
   $("fold").setAttribute("aria-pressed", state.fold);

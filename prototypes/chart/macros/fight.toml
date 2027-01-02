@@ -23,7 +23,7 @@ loot       = "800,500,300x200:#F39C12:min=1%"
 [actions]
 sequence = [
     { if = "in_menu", do = "tap:esc" },
-    { else_if = "in_game and health_ok", do = ["tap:1", "wait:1"] },
+    { else_if = "in_game and health_ok", do = "drink_potion" },
     { else_if = "boss", do = [
         { repeat = 3, do = ["tap:q", "wait:0.3", "click"] },
         "tap:shift",

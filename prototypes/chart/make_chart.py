@@ -73,6 +73,8 @@ def sequence(items: list[Any]) -> list[dict[str, Any]]:
     for item in items:
         if isinstance(item, str):
             nodes.append(describe(item))
+        elif "if" in item and "else" in item:
+            raise ValueError("else needs its own { } after the if")
         elif "repeat" in item:
             nodes.append({"t": "repeat", "times": item["repeat"], "body": body(item["do"])})
         elif "if" in item or "else_if" in item:
@@ -91,8 +93,9 @@ def sequence(items: list[Any]) -> list[dict[str, Any]]:
 
 
 def check(text: str) -> dict[str, str]:
-    place, color, *rest = text.split(":")
-    return {"place": place, "color": color, "min": rest[0].removeprefix("min=") if rest else ""}
+    place, color, *options = text.split(":")
+    least = [option[4:] for option in options if option.startswith("min=")]
+    return {"place": place, "color": color, "min": "".join(least)}
 
 
 def read(path: Path) -> dict[str, Any]:
