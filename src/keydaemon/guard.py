@@ -19,11 +19,14 @@ from collections.abc import Iterable
 from keydaemon._types import GLOBAL_KILL_KEY, LOOP_FOREVER
 from keydaemon.actions import (
     Action,
+    IfAction,
     IfColorAction,
     KillAllAction,
     PressAction,
     ReleaseAction,
+    RepeatAction,
     SelfStopAction,
+    NextRoundAction,
     TapAction,
 )
 from keydaemon.errors import MacroError
@@ -88,7 +91,7 @@ def ensure_kill_key_unreachable(
     1. Key bindings (hotkey / exit_key) that cover the whole kill combo.
     2. The action sequence: walks Press/Release/Tap tracking which keys are
        held, and rejects the moment all kill-combo keys would be down at once.
-       Both sides of every if_color are walked, whichever might run, and a
+       Every side of an if is walked, whichever might run, and a
        repeating macro is walked again with whatever it may still be holding.
     """
     for label, binding in (("hotkey", hotkey), ("exit_key", exit_key)):
@@ -99,27 +102,37 @@ def ensure_kill_key_unreachable(
     passes = 0
     while repeat_times == LOOP_FOREVER or passes < repeat_times:
         before = states
-        states = before | _walk(actions, before, name)
+        states = before.union(*_walk(actions, before, name))
         if states == before:
             break  # another pass can't hold anything new
         passes += 1
 
 
-def _walk(
-    actions: Iterable[Action], states: set[frozenset[str]], name: str
-) -> set[frozenset[str]]:
-    """Follow every path through `actions`, returning the possible held-key sets.
+_States = set[frozenset[str]]  # every set of combo keys that could be held at some point
+
+
+def _walk(actions: Iterable[Action], states: _States, name: str) -> tuple[_States, _States]:
+    """Follow every path through `actions`, returning the possible held-key sets at the
+    end, and those of the paths that left early through next:round.
 
     Only the combo's own keys are tracked, so branching can't blow up: there are
     at most 256 distinct states (left and right keys count separately) however many
-    if_colors exist. A path ends at stop:self or stop:all.
+    ifs exist. A path ends at stop:self or stop:all.
     """
+    skipped: _States = set()
     for action in actions:
-        if isinstance(action, IfColorAction):
-            states = (
-                _walk(action.then_actions or (), states, name)
-                | _walk(action.otherwise_actions or (), states, name)
-            )
+        if isinstance(action, (IfColorAction, IfAction)):
+            if isinstance(action, IfColorAction):
+                sides = [action.then_actions or (), action.otherwise_actions or ()]
+            else:
+                sides = [branch.actions for branch in action.branches]
+                if action.branches[-1].condition is not None:
+                    sides.append(())  # none of them may be true
+            ends = [_walk(side, states, name) for side in sides]
+            states = set().union(*(end for end, _ in ends))
+            skipped = skipped.union(*(left for _, left in ends))
+        elif isinstance(action, RepeatAction):
+            states = _walk_rounds(action, states, name)
         elif isinstance(action, (PressAction, TapAction)):
             if _normalize_key(action.key) not in _KILL_COMBO:
                 continue
@@ -130,6 +143,21 @@ def _walk(
                 states = pressed
         elif isinstance(action, ReleaseAction):
             states = {held - {_physical_key(action.key)} for held in states}
+        elif isinstance(action, NextRoundAction):
+            return set(), skipped | states
         elif isinstance(action, (SelfStopAction, KillAllAction)):
-            return set()
+            return set(), skipped
+    return states, skipped
+
+
+def _walk_rounds(action: RepeatAction, states: _States, name: str) -> _States:
+    """The possible held-key sets after every round of a repeat."""
+    seen = [states]
+    for done in range(1, action.times + 1):
+        ends, skipped = _walk(action.actions, seen[-1], name)
+        states = ends | skipped
+        if states in seen:  # from here on it goes round in circles, so no need to go on
+            first = seen.index(states)
+            return seen[first + (action.times - done) % (done - first)]
+        seen.append(states)
     return states

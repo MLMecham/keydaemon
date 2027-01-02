@@ -17,12 +17,11 @@ from keydaemon._types import (
     TAP_DURATION_MAX,
     TAP_DURATION_MIN,
     TAP_STOP_CHECK,
-    COLOR_AREA_LARGE,
     COLOR_METHOD,
     COLOR_POLL_FAST,
     COLOR_POLL_INTERVAL,
 )
-from keydaemon.errors import did_you_mean
+from keydaemon.checks import Condition, check_color
 
 
 class InputController(Protocol):
@@ -248,42 +247,24 @@ class ScrollAction:
 # Screen condition actions
 # ---------------------------------------------------------------------------
 
-def _check_color(
-    hex_color: str, size: tuple[int, int] | None, min_percent: float | None,
-    tolerance: float | None, method: str,
-) -> None:
-    """Report a bad color check when the macro is made, not partway through a run."""
-    from hextol.distance import METHODS
-
-    from keydaemon.screen import hex_to_rgb
-    try:
-        hex_to_rgb(hex_color)
-    except ValueError:
-        raise ValueError(f'"{hex_color}" is not a color. Write it like #3A7D44') from None
-    if not isinstance(method, str) or method not in METHODS:
-        raise ValueError(
-            f'there is no method called "{method}". Use one of: {", ".join(METHODS)}.'
-            f"{did_you_mean(str(method), METHODS)}"
+def _check_every(every: float) -> None:
+    if not every > 0:
+        raise ValueError(f"every must be above 0 seconds, got {every:g}")
+    if every < COLOR_POLL_FAST:
+        warnings.warn(
+            f"Checking a color every {every:g}s can use a lot of CPU. "
+            f"{COLOR_POLL_FAST:g}s or more is easier on your computer.",
+            stacklevel=4,
         )
-    if tolerance is not None:
-        number = isinstance(tolerance, (int, float)) and not isinstance(tolerance, bool)
-        if not number or not 0 <= tolerance <= 100:
-            raise ValueError(f"tolerance goes from 0 (the exact color) to 100, got {tolerance!r}")
-    if size is not None:
-        width, height = size
-        if width <= 0 or height <= 0:
-            raise ValueError(f"The area to check needs a width and height above 0, got {width}x{height}")
-        if width * height > COLOR_AREA_LARGE:
-            warnings.warn(
-                f"Checking a {width}x{height} area can take a second or more each time, and the "
-                f"macro can't stop partway through a check. A smaller area is faster.",
-                stacklevel=4,
-            )
-    if min_percent is not None:
-        if size is None:
-            raise ValueError("min only works with an area, like 100,900,300x50")
-        if not 0 < min_percent <= 100:
-            raise ValueError(f"min must be above 0% and at most 100%, got {min_percent:g}%")
+
+
+def _run_steps(
+    actions: tuple[Action, ...], ctrl: InputController, stop_requested: Callable[[], bool]
+) -> None:
+    for action in actions:
+        if stop_requested():
+            return
+        action.execute(ctrl, stop_requested)
 
 
 @dataclass(frozen=True)
@@ -299,17 +280,10 @@ class WaitForColorAction:
     method: str = COLOR_METHOD  # how colors are compared, see screen.color_matches
 
     def __post_init__(self) -> None:
-        _check_color(
+        check_color(
             self.hex_color, self.size, self.min_percent, self.tolerance, self.method
         )
-        if not self.every > 0:
-            raise ValueError(f"every must be above 0 seconds, got {self.every:g}")
-        if self.every < COLOR_POLL_FAST:
-            warnings.warn(
-                f"Checking a color every {self.every:g}s can use a lot of CPU. "
-                f"{COLOR_POLL_FAST:g}s or more is easier on your computer.",
-                stacklevel=3,
-            )
+        _check_every(self.every)
 
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         from keydaemon.scheduler import _interruptible_sleep  # runtime import avoids a cycle
@@ -356,7 +330,7 @@ class IfColorAction:
     method: str = COLOR_METHOD
 
     def __post_init__(self) -> None:
-        _check_color(
+        check_color(
             self.hex_color, self.size, self.min_percent, self.tolerance, self.method
         )
         if not self.then and not self.otherwise:
@@ -372,14 +346,91 @@ class IfColorAction:
             self.x, self.y, self.hex_color, self.tolerance, self.size, self.min_percent,
             self.method,
         )
-        for action in self.then_actions if matched else self.otherwise_actions:
-            if stop_requested():
+        _run_steps(self.then_actions if matched else self.otherwise_actions, ctrl, stop_requested)
+
+
+@dataclass(frozen=True)
+class Branch:
+    """One side of an IfAction."""
+    condition: Condition | None  # None: the else, which needs nothing to be true
+    actions: tuple[Action, ...]
+    wait_up_to: float | None = None  # seconds to keep looking; None = look once
+    every: float = COLOR_POLL_INTERVAL  # seconds between looks
+
+    def __post_init__(self) -> None:
+        if self.wait_up_to is not None and not self.wait_up_to > 0:
+            raise ValueError(f"wait_up_to must be above 0 seconds, got {self.wait_up_to:g}")
+        _check_every(self.every)
+
+    def is_chosen(self, answers: dict[str, bool], stop_requested: Callable[[], bool]) -> bool:
+        """Whether to run this side. `answers` is shared by all sides of the same if."""
+        from keydaemon.scheduler import _interruptible_sleep  # runtime import avoids a cycle
+        started = time.monotonic()
+        while not stop_requested():
+            if self.condition is None or self.condition.is_true(answers, stop_requested):
+                return True
+            left = started + (self.wait_up_to or 0) - time.monotonic()
+            if left <= 0:
+                return False
+            _interruptible_sleep(min(self.every, left), stop_requested)
+            answers.clear()  # look again, instead of remembering
+        return False
+
+
+@dataclass(frozen=True)
+class IfAction:
+    """An if step with any else_if and else after it. Runs the first side that is true."""
+    branches: tuple[Branch, ...]
+
+    def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
+        answers: dict[str, bool] = {}
+        for branch in self.branches:
+            if branch.is_chosen(answers, stop_requested):
+                _run_steps(branch.actions, ctrl, stop_requested)
                 return
-            action.execute(ctrl, stop_requested)
 
 
 # ---------------------------------------------------------------------------
 # Control actions
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class RepeatAction:
+    """Run some steps several times. next:round inside goes on to the next round."""
+    times: int
+    actions: tuple[Action, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.times, int) or isinstance(self.times, bool) or self.times < 1:
+            raise ValueError(
+                "repeat needs a whole number from 1 up. To repeat the whole macro forever, "
+                "put repeat = -1 under [behavior]"
+            )
+
+    def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
+        for _ in range(self.times):
+            if stop_requested():
+                return
+            try:
+                _run_steps(self.actions, ctrl, stop_requested)
+            except _NextRound:
+                pass
+
+
+@dataclass(frozen=True)
+class NextRoundAction:
+    """Skip to the next round of the nearest repeat, or of the macro."""
+
+    def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
+        raise _NextRound()
+
+
+class _NextRound(Exception):
+    """Raised by NextRoundAction, and caught by whatever is repeating the steps."""
+
+
+# ---------------------------------------------------------------------------
+# Stopping
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -437,6 +488,19 @@ class DoAction:
         )
 
 
+@dataclass(frozen=True)
+class TableStep:
+    """An if, else_if, else or repeat step as a macro file has it (builder ``.if_()``).
+
+    A reference like DoAction: the loader turns it into an IfAction or RepeatAction
+    before anything runs, and .save() writes it back as it is.
+    """
+    table: dict
+
+    def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
+        raise RuntimeError("Unresolved step: a resolution step was skipped before running")
+
+
 # ---------------------------------------------------------------------------
 # Union type
 # ---------------------------------------------------------------------------
@@ -453,7 +517,11 @@ Action = (
     | ScrollAction
     | WaitForColorAction
     | IfColorAction
+    | IfAction
+    | RepeatAction
+    | NextRoundAction
     | SelfStopAction
     | KillAllAction
     | DoAction
+    | TableStep
 )

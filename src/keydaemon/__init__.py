@@ -52,14 +52,14 @@ def load(name: str) -> MacroBuilder:
 
     For profiles, returns a builder whose .run() starts all listed macros.
     """
-    from keydaemon.loader import is_profile, load_macro
+    from keydaemon.loader import is_profile, load_macro, load_references
 
     if is_profile(name):
         return _ProfileBuilder(name)
 
     lm = load_macro(name)
     b = MacroBuilder()
-    b._actions = lm.actions
+    b._actions, b._checks = load_references(name)
     b._interval = lm.interval
     b._repeat_times = lm.repeat_times
     b._jitter = lm.jitter

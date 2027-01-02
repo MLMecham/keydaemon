@@ -481,7 +481,7 @@ Python all read and write that same list.
    as 10 out of 255 did. `method=` picks `channel` (the default), `euclidean`, `hue` and so on, and hue
    gets its own default tolerance. Tests record the expected answers for each method, a scheduled run
    tries the newest hextol, and the requirement gets an upper limit again (`<0.5`).
-4. **Checks and if steps,** described below.
+4. Done: **checks and if steps,** described below.
 5. **Name review, then release.** Renaming is free until then. Ask someone else what they think each
    word in an example file does.
 
@@ -523,11 +523,11 @@ bite       = "900,500,60x60:#C0392B:min=5%"
 [actions]
 sequence = [
     "tap:f",
-    { if = "in_menu", do = ["tap:esc", "skip:rest"] },
+    { if = "in_menu", do = ["tap:esc", "next:round"] },
     { if = "not health_ok", do = ["tap:1", "wait:1"] },
     { else_if = "enemy", do = "attack" },
     { else = "tap:w" },
-    { if = "bite", within = 20, do = "reel" },
+    { if = "bite", wait_up_to = 20, do = "reel" },
     { repeat = 3, do = ["tap:e", "wait:0.5"] },
 ]
 ```
@@ -536,10 +536,13 @@ sequence = [
   macro's name, or a list that can hold more ifs.
 - **`and`, `or`, `not`** join check names. Mixing `and` with `or` needs parentheses. Looking stops as soon as
   the answer is known, and each check is read at most once per decision.
-- **`within = 20`** looks for up to 20 seconds. Running out of time is the same as "no".
+- **`wait_up_to = 20`** looks for up to 20 seconds. Running out of time is the same as "no". Each look reads
+  the checks again, and a later `else_if` goes by the last look. `check_every = 0.1` sets how often it
+  looks.
 - **`repeat = 3`** repeats a section. It takes whole numbers from 1 up, not forever.
-- **`skip:rest`** is `continue` in a for loop: skip to the next round of the nearest repeat, or of the macro.
-  In a macro run by another, it ends only that macro, so a macro means the same thing wherever it is used.
+- **`next:round`** is `continue` in a for loop: skip to the next round of the nearest repeat, or of the macro.
+  The round counts, and the macro still waits for `every`. In a macro run by another, it ends only that
+  macro, so a macro means the same thing wherever it is used. `stop:self` there still stops both, as before.
 - **Checks belong to their file.** A macro run by another uses its own.
 - **`max=` is left out.** `not health_ok` does the same job. Either one is also true when the bar isn't on
   the screen at all, so pair it with a check that the game is showing.

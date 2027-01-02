@@ -30,12 +30,15 @@ from keydaemon.actions import (
     ReleaseAction,
     ScrollAction,
     SelfStopAction,
+    NextRoundAction,
+    TableStep,
     TapAction,
     TypeAction,
     WaitAction,
     WaitForColorAction,
 )
 from keydaemon.builder import MacroBuilder
+from keydaemon.checks import Check
 from keydaemon.loader import BRANCH_START
 
 
@@ -43,10 +46,11 @@ def _toml_str(value: str, context: str) -> str:
     if "\n" in value:
         raise ValueError(f"{context} contains a newline — not expressible in a macro TOML string")
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    escaped = re.sub(r"[\x00-\x1f\x7f]", lambda found: f"\\u{ord(found[0]):04X}", escaped)
     return f'"{escaped}"'
 
 
-def _color_check_str(a: WaitForColorAction | IfColorAction) -> str:
+def _color_check_str(a: Check | WaitForColorAction | IfColorAction) -> str:
     """The part that says where to look, which color, and how much of it."""
     size = "" if a.size is None else f",{a.size[0]}x{a.size[1]}"
     options = "" if a.min_percent is None else f":min={a.min_percent}%"
@@ -102,6 +106,8 @@ def _action_str(a: Action) -> str:
         return f"{s}:else={a.otherwise}" if a.otherwise else s
     if isinstance(a, SelfStopAction):
         return "stop:self"
+    if isinstance(a, NextRoundAction):
+        return "next:round"
     if isinstance(a, KillAllAction):
         return "stop:all"
     if isinstance(a, DoAction):
@@ -109,6 +115,31 @@ def _action_str(a: Action) -> str:
         # the target's current actions at load time.
         return f"do:{a.name}"
     raise ValueError(f"Action {type(a).__name__} can't be expressed in TOML")
+
+
+def _step_toml(step: object, indent: str) -> str:
+    """One step as TOML. Steps in { } hold text, numbers, and lists of more steps."""
+    if isinstance(step, TableStep):
+        step = step.table
+    if not isinstance(step, dict):
+        return _toml_str(step if isinstance(step, str) else _action_str(step), "action")
+    return "{ " + ", ".join(
+        f"{key} = {_value_toml(value, indent)}" for key, value in step.items()
+    ) + " }"
+
+
+def _value_toml(value: object, indent: str) -> str:
+    if isinstance(value, str):
+        return _toml_str(value, "action")
+    if not isinstance(value, list):
+        return str(value).lower()  # a number, or true or false
+    inner = indent + "    "
+    steps = [_step_toml(step, inner) for step in value]
+    one_line = "[" + ", ".join(steps) + "]"
+    if len(one_line) <= 70 and "\n" not in one_line:
+        return one_line
+    # A list can go over several lines even inside { }, where nothing else can.
+    return "\n".join(["[", *(f"{inner}{step}," for step in steps), f"{indent}]"])
 
 
 def builder_to_toml(b: MacroBuilder, name: str, description: str = "") -> str:
@@ -147,10 +178,17 @@ def builder_to_toml(b: MacroBuilder, name: str, description: str = "") -> str:
             lines.append(f"jitter = {b._jitter}")
         lines.append(f"repeat = {-1 if b._repeat_times == LOOP_FOREVER else b._repeat_times}")
 
+    if b._checks:
+        lines += ["", "[checks]"]
+        lines += [
+            f"{name} = {_toml_str(_color_check_str(check), 'check')}"
+            for name, check in b._checks.items()
+        ]
+
     if not is_expand or action_pattern is not None:
         lines += ["", "[actions]", "sequence = ["]
         for a in b._actions:
-            lines.append(f"    {_toml_str(_action_str(a), 'action')},")
+            lines.append(f"    {_step_toml(a, '    ')},")
         lines += ["]", ""]
     else:
         lines.append("")

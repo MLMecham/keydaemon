@@ -122,7 +122,7 @@ const holds = expr => typeof expr === "string" ? state.yes.has(expr)
 // Which nodes and branches one pass would go through, with the answers chosen on the right.
 function trace(macro) {
   const on = new Set(["start"]);
-  let skipped = false;  // on the way out of a round because of "skip the rest"
+  let skipped = false;  // on the way out of a round because of a next:round
   const walk = nodes => nodes.every(n => {
     on.add("n" + n.id);
     if (n.t === "skip") { skipped = true; return false; }
@@ -191,7 +191,7 @@ function layNode(n) {
   if (n.t === "step") return box("step", n.text, { key });
   if (n.t === "macro") return box("macro", n.name, { key, macro: n.name });
   if (n.t === "stop") return { ...box("stop", n.text, { key }), ends: true };
-  if (n.t === "skip") return { ...box("skip", repeats ? "Next round of this repeat" : "Skip the rest", { key, back: !repeats }), ends: true };
+  if (n.t === "skip") return { ...box("skip", repeats ? "Next round of this repeat" : "Next round", { key, back: !repeats }), ends: true };
   if (n.t === "run") {
     const open = state.open.has(n.id);
     const title = runTitle(n.steps);
@@ -235,13 +235,13 @@ function layRepeat(n, key) {
   return out;
 }
 
-const question = b => b.cond + "?" + (b.within ? ` (up to ${b.within} s)` : "");
+const question = b => b.cond + "?" + (b.wait_up_to ? ` (up to ${b.wait_up_to} s)` : "");
 
 // Branches side by side, as in the drawing.
 function laySplit(n, key) {
   const chain = n.branches.length > 2 || (n.branches.length === 2 && n.branches[1].cond !== null);
   const head = box("if", chain ? "First one that's true" : question(n.branches[0]), { key, uses: n.branches.flatMap(b => b.expr ? names(b.expr) : []) });
-  const branches = n.branches.map((b, i) => ({ part: laySeq(b.body), key: `${key}b${i}`, label: !chain ? (i ? "no" : "yes") : b.cond === null ? "otherwise" : b.cond + (b.within ? ` (up to ${b.within} s)` : "") }));
+  const branches = n.branches.map((b, i) => ({ part: laySeq(b.body), key: `${key}b${i}`, label: !chain ? (i ? "no" : "yes") : b.cond === null ? "otherwise" : b.cond + (b.wait_up_to ? ` (up to ${b.wait_up_to} s)` : "") }));
   if (n.branches.at(-1).cond !== null) branches.push({ part: laySeq([]), key: `${key}b${n.branches.length}`, label: chain ? "none of them" : "no" });
   const wide = Math.max(...branches.map(b => textWidth(b.label) + 16));
   const room = across ? wide + 46 : 58;
@@ -311,7 +311,7 @@ function layMacro(macro) {
   add(out, last, out.m, axis - last.axis);
   if (loops) out.wires.push({ pts: [[out.m + last.m / 2, axis - last.axis], [out.m + last.m / 2, 8], [start.m / 2, 8], [start.m / 2, axis - start.axis]], arrow: true, key: "end", back: true });
   out.m += last.m;
-  // "Skip the rest" goes to the end of the round along the far side, if nothing is in the way.
+  // "Next round" goes to the end of the round along the far side, if nothing is in the way.
   let rail = out.c + 18;
   const end = out.items.find(i => i.key === "end");
   out.items.filter(i => i.back).forEach(i => {
@@ -382,12 +382,12 @@ function drawList(macro, on) {
       const row = (cls, text, key, extra = {}) => { const li = el("li", cls + (on.has(key) ? " on" : "")), r = el("span", "row", text); act(r, extra); li.append(r); ol.append(li); return li; };
       const key = "n" + n.id;
       if (n.t === "if") n.branches.forEach((b, i) => {
-        const word = b.cond === null ? "Otherwise" : `${i ? "Or if" : "If"} ${b.cond}${b.within ? `, waiting up to ${b.within} s` : ""}`;
+        const word = b.cond === null ? "Otherwise" : `${i ? "Or if" : "If"} ${b.cond}${b.wait_up_to ? `, waiting up to ${b.wait_up_to} s` : ""}`;
         row("if", word, `${key}b${i}`, { uses: b.expr ? names(b.expr) : undefined }).append(list(b.body));
       });
       else if (n.t === "repeat") row("repeat", `Repeat ${n.times} times`, key).append(list(n.body));
       else if (n.t === "macro") row("macro", `Run ${n.name}`, key, { macro: n.name });
-      else row(n.t, n.t === "skip" ? "Skip the rest of this round" : n.text, key);
+      else row(n.t, n.t === "skip" ? "Next round" : n.text, key);
     });
     return ol;
   };
