@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from keydaemon._types import COLOR_AREA_LARGE, COLOR_METHOD
@@ -74,6 +75,8 @@ class Check:
 
 def check_name(name: str) -> None:
     """Raise ValueError unless a check can be called `name`."""
+    if not isinstance(name, str):
+        raise ValueError(f"a check's name is text in quotes, not {name!r}")
     if name.lower() in _WORDS:
         raise ValueError(f'a check can\'t be called "{name}", because that word joins checks')
     if not re.fullmatch(_NAME, name):
@@ -88,20 +91,31 @@ class Condition:
     tree: tuple
     checks: dict[str, Check]  # the ones it uses
 
-    def is_true(self, answers: dict[str, bool]) -> bool:
-        """Look at the screen as little as possible. `answers` has what was already seen."""
-        return self._answer(self.tree, answers)
+    def is_true(
+        self, answers: dict[str, bool], stop_requested: Callable[[], bool] = lambda: False
+    ) -> bool:
+        """Look at the screen as little as possible. `answers` has what was already seen.
 
-    def _answer(self, tree: tuple, answers: dict[str, bool]) -> bool:
+        After a stop it doesn't look any more, and the result means nothing.
+        """
+        return self._answer(self.tree, answers, stop_requested)
+
+    def _answer(
+        self, tree: tuple, answers: dict[str, bool], stop_requested: Callable[[], bool]
+    ) -> bool:
         kind, *parts = tree
         if kind == "check":
             name = parts[0]
             if name not in answers:
+                if stop_requested():
+                    return False
                 answers[name] = self.checks[name].matches()
             return answers[name]
         if kind == "not":
-            return not self._answer(parts[0], answers)
-        return (all if kind == "and" else any)(self._answer(part, answers) for part in parts)
+            return not self._answer(parts[0], answers, stop_requested)
+        return (all if kind == "and" else any)(
+            self._answer(part, answers, stop_requested) for part in parts
+        )
 
 
 def parse_condition(text: str, checks: dict[str, Check]) -> Condition:
@@ -167,7 +181,10 @@ def parse_condition(text: str, checks: dict[str, Check]) -> Condition:
             raise ValueError(f'"{word}" can\'t be used here. Join check names with and, or, not')
         raise ValueError(f'"{words[position - 1]}" and "{word}" need an and or an or between them')
 
-    tree = joined()
+    try:
+        tree = joined()
+    except RecursionError:
+        raise ValueError("there are too many ( or not inside each other") from None
     if peek() is not None:
         unexpected()
     return Condition(text, tree, used)

@@ -203,15 +203,15 @@ def _parse_check(raw: str) -> Check:
     )
 
 
-def _read_checks(data: dict[str, Any], filename: str) -> dict[str, Check]:
-    """A macro file's [checks], by name."""
+def _read_checks(data: dict[str, Any], where: str) -> dict[str, Check]:
+    """A macro file's [checks], by name. `where` goes at the start of an error."""
     checks = {}
     for name, raw in data.get("checks", {}).items():
         try:
             check_name(name)
             checks[name] = _parse_check(raw)
         except ValueError as e:
-            raise MacroError(f"{filename}: [checks] {name}: {e}") from None
+            raise MacroError(f"{where}[checks] {name}: {e}") from None
     return checks
 
 
@@ -296,12 +296,12 @@ def _resolve_branches(action: IfColorAction, source: _Source) -> IfColorAction:
 
 def _load_do(name: str, source: _Source) -> list[Action]:
     """The steps of the macro `name`, to run as part of another one."""
-    if not source.lookup:
-        return []
     path = macro_path(name)
     key = str(path.resolve())
     if key in source.seen:
         raise ValueError(f'Circular macros: "{name}" would end up running itself')
+    if not source.lookup:
+        return []
     data = _read_toml(path)
     # Profiles declare their type in [trigger] or [meta] (see is_profile).
     trigger_type = (
@@ -311,7 +311,7 @@ def _load_do(name: str, source: _Source) -> list[Action]:
     )
     if trigger_type == "profile":
         raise ValueError(f'"{name}" is a profile, and a step can only run a macro')
-    inner = _Source(path, source.seen | {key}, _read_checks(data, path.name))
+    inner = _Source(path, source.seen | {key}, _read_checks(data, f"{path.name}: "))
     actions = _parse_steps(data.get("actions", {}).get("sequence", []), inner, f"{path.name}, ")
     # Its skip:rest must end this macro and not the one running it, and one round of a
     # repeat does just that.
@@ -385,6 +385,8 @@ def _parse_steps(items: Iterable[Any], source: _Source, where: str = "") -> list
             if kind == "else":
                 group = None
         except MissingMacroError as e:
+            if str(e).startswith(place):  # from a list inside this step
+                raise
             raise MissingMacroError(f"{place}: {e}") from None
         except MacroError:
             raise  # a step further in, which already says where
@@ -408,8 +410,8 @@ def _parse_plain(item: Any, source: _Source) -> list[Action]:
 
 # Each kind of step in { }, and everything it can have.
 _TABLE_KEYS = {
-    "if": ("if", "do", "within", "every"),
-    "else_if": ("else_if", "do", "within", "every"),
+    "if": ("if", "do", "within", "check_every"),
+    "else_if": ("else_if", "do", "within", "check_every"),
     "else": ("else",),
     "repeat": ("repeat", "do"),
 }
@@ -431,7 +433,7 @@ def _table_kind(table: dict[str, Any]) -> str:
     kinds = [kind for kind in _TABLE_KEYS if kind in table]
     if not kinds:
         words = {word for keys in _TABLE_KEYS.values() for word in keys}
-        hints = [did_you_mean(key, words) for key in table]
+        hints = [_key_hint(key, words) for key in table if key not in words]
         raise ValueError(
             "a step in { } needs if, else_if, else or repeat."
             + next((hint for hint in hints if hint), "")
@@ -448,12 +450,18 @@ def _table_kind(table: dict[str, Any]) -> str:
             if kind == "else":
                 raise ValueError('else has its steps right after it, like { else = "tap:w" }')
             raise ValueError(
-                f"{kind} can't have {key}.{did_you_mean(key, _TABLE_KEYS[kind])} "
+                f"{kind} can't have {key}.{_key_hint(key, _TABLE_KEYS[kind])} "
                 f"It can have {', '.join(_TABLE_KEYS[kind][1:])}"
             )
     if kind != "else" and "do" not in table:
         raise ValueError('it needs a do with what to run, like do = "tap:w"')
     return kind
+
+
+def _key_hint(key: str, known: Iterable[str]) -> str:
+    """did_you_mean() that also knows words people may bring from elsewhere."""
+    other = {"then": "do", "every": "check_every", "timeout": "within", "times": "repeat", "elif": "else_if"}
+    return f' Did you mean "{other[key]}"?' if other.get(key) in known else did_you_mean(key, known)
 
 
 def _parse_branch(table: dict[str, Any], kind: str, source: _Source, place: str) -> Branch:
@@ -462,21 +470,21 @@ def _parse_branch(table: dict[str, Any], kind: str, source: _Source, place: str)
     condition = parse_condition(table[kind], source.checks)
     source.used.update(condition.checks)
     timing = {}
-    for name in ("within", "every"):
+    for name in ("within", "check_every"):
         value = table.get(name)
         if value is None:
             continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{name} needs a number of seconds, like {name} = 5, without quotes")
-        timing[name] = value
+        timing["every" if name == "check_every" else name] = value
     if "every" in timing and "within" not in timing:
-        raise ValueError("every is how often to look during within, so it needs a within too")
+        raise ValueError("check_every is how often to look during within, so it needs a within too")
     return Branch(condition, tuple(_parse_do(table["do"], source, place)), **timing)
 
 
 def _parse_do(do: Any, source: _Source, place: str) -> list[Action]:
     """What a do = or else = runs: one step, a macro's name, or a list of steps."""
-    if isinstance(do, list):
+    if isinstance(do, (list, tuple)):
         return _parse_steps(do, source, f"{place}, ")
     if not isinstance(do, str) or not do.strip():
         raise ValueError('do is a step like "tap:w", the name of a macro, or a list of steps in [ ]')
@@ -572,7 +580,7 @@ class LoadedMacro:
 def load_macro(name: str) -> LoadedMacro:
     path = macro_path(name)
     data = _read_toml(path)
-    source = _Source(path, frozenset({str(path.resolve())}), _read_checks(data, path.name))
+    source = _Source(path, frozenset({str(path.resolve())}), _read_checks(data, f"{path.name}: "))
 
     meta = data.get("meta", {})
     trigger = data.get("trigger", {})
@@ -682,7 +690,7 @@ def load_references(name: str) -> tuple[list[Action], dict[str, Check]]:
             steps.append(_parse_if_color(raw, raw.split(":", 3)))
         else:
             steps.extend(_parse_action(raw, _Source(path)))
-    return steps, _read_checks(data, path.name)
+    return steps, _read_checks(data, f"{path.name}: ")
 
 
 def load_profile(name: str) -> list[str]:
@@ -732,7 +740,7 @@ def check_file(name: str) -> None:
     _read_toml(macro_path(name))
 
 
-def check_saved(text: str, filename: str) -> None:
+def check_saved(text: str, path: Path) -> None:
     """Raise MacroError if `text` couldn't be loaded back as a macro file.
 
     Macros it refers to may not exist yet, so those aren't looked up.
@@ -742,7 +750,8 @@ def check_saved(text: str, filename: str) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # the builder already gave them
             check_settings(data)
-            source = _Source(checks=_read_checks(data, filename), lookup=False)
+            itself = frozenset({str(path.resolve())})
+            source = _Source(seen=itself, checks=_read_checks(data, ""), lookup=False)
             _parse_steps(data.get("actions", {}).get("sequence", []), source)
     except ValueError as e:
-        raise MacroError(f"{filename} can't be saved: {e}") from None
+        raise MacroError(f"{path.name} can't be saved: {e}") from None

@@ -537,7 +537,8 @@ sequence = [
 - **`and`, `or`, `not`** join check names. Mixing `and` with `or` needs parentheses. Looking stops as soon as
   the answer is known, and each check is read at most once per decision.
 - **`within = 20`** looks for up to 20 seconds. Running out of time is the same as "no". Each look reads
-  the checks again, and a later `else_if` goes by the last look. `every = 0.1` sets how often it looks.
+  the checks again, and a later `else_if` goes by the last look. `check_every = 0.1` sets how often it
+  looks.
 - **`repeat = 3`** repeats a section. It takes whole numbers from 1 up, not forever.
 - **`skip:rest`** is `continue` in a for loop: skip to the next round of the nearest repeat, or of the macro.
   The round counts, and the macro still waits for `every`. In a macro run by another, it ends only that

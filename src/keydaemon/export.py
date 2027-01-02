@@ -46,6 +46,7 @@ def _toml_str(value: str, context: str) -> str:
     if "\n" in value:
         raise ValueError(f"{context} contains a newline — not expressible in a macro TOML string")
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    escaped = re.sub(r"[\x00-\x1f\x7f]", lambda found: f"\\u{ord(found[0]):04X}", escaped)
     return f'"{escaped}"'
 
 
@@ -132,12 +133,13 @@ def _value_toml(value: object, indent: str) -> str:
         return _toml_str(value, "action")
     if not isinstance(value, list):
         return str(value).lower()  # a number, or true or false
-    one_line = "[" + ", ".join(_step_toml(step, indent) for step in value) + "]"
+    inner = indent + "    "
+    steps = [_step_toml(step, inner) for step in value]
+    one_line = "[" + ", ".join(steps) + "]"
     if len(one_line) <= 70 and "\n" not in one_line:
         return one_line
     # A list can go over several lines even inside { }, where nothing else can.
-    inner = indent + "    "
-    return "\n".join(["[", *(f"{inner}{_step_toml(step, inner)}," for step in value), f"{indent}]"])
+    return "\n".join(["[", *(f"{inner}{step}," for step in steps), f"{indent}]"])
 
 
 def builder_to_toml(b: MacroBuilder, name: str, description: str = "") -> str:

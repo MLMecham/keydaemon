@@ -202,7 +202,7 @@ sequence = [
 - **`if`, `else_if` and `else`** go right after each other. Only the first one that's true runs, then the macro carries on with the next step.
 - **`do`** is one step (`"tap:w"`), the name of a saved macro (`"attack"`), or a list of steps. A list can have more ifs in it. Inside a list, a saved macro is written `"do:attack"`.
 - **`and`, `or` and `not`** join checks: `{ if = "enemy and not in_menu", do = "attack" }`. If you use both `and` and `or`, add parentheses: `"enemy and (health_ok or in_menu)"`.
-- **`within = 20`** keeps looking for up to 20 seconds. If it still isn't true by then, that counts as no, and any `else` runs. It looks every 0.5 seconds, or as often as you say with `every = 0.1`.
+- **`within = 20`** keeps looking for up to 20 seconds. If it still isn't true by then, that counts as no, and any `else` runs. It looks every 0.5 seconds, or as often as you say with `check_every = 0.1`.
 - **`skip:rest`** skips to the next round. Inside a `repeat` that's the next round of the repeat, and otherwise of the whole macro. The skipped round still counts, and the macro still waits for `every`. Keys that the skipped steps would have let go of stay held.
 
 Each step in `{ }` has to be on one line, except that a list in `[ ]` can go over several lines.

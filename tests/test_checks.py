@@ -215,8 +215,8 @@ def test_within_goes_on_as_soon_as_it_is_true(macros, look, no_waiting):
     assert 1 <= no_waiting[0] < 1.2
 
 
-def test_every_sets_how_often_it_looks(macros, look):
-    macros(main=WAITING.replace("within = 2", "within = 2, every = 1"))
+def test_check_every_sets_how_often_it_looks(macros, look):
+    macros(main=WAITING.replace("within = 2", "within = 2, check_every = 1"))
     looked = look("")
     _keys(_load())
     assert len(looked) == 3
@@ -242,6 +242,15 @@ def test_stopping_while_it_looks_runs_nothing(look, no_waiting):
     ctrl.keyboard.press.assert_not_called()
 
 
+def test_stopping_between_the_checks_of_one_condition(look):
+    looked = look("")
+    step = IfAction((Branch(parse_condition("not (a or b or c)", CHECKS), (TapAction("1"),)),))
+    ctrl = MagicMock()
+    step.execute(ctrl, lambda: len(looked) >= 2)
+    assert looked == ["a", "b"]
+    ctrl.keyboard.press.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # Mistakes in a file
 # ---------------------------------------------------------------------------
@@ -259,7 +268,10 @@ def test_stopping_while_it_looks_runs_nothing(look, no_waiting):
     ('{ esle = "tap:1" }', 'Did you mean "else"?'), ('{ if = "a", do = "tap:1", withn = 2 }', 'Did you mean "within"?'),
     ('{ if = "a", do = 5 }', "do is a step"), ('{ if = "a", do = "" }', "do is a step"),
     ('{ if = "a", do = "tap:1", within = "2" }', "without quotes"), ('{ if = "a", do = "tap:1", within = 0 }', "above 0"),
-    ('{ if = "a", do = "tap:1", within = 2, every = 0 }', "above 0"), ('{ if = "a", do = "tap:1", every = 2 }', "needs a within"),
+    ('{ if = "a", do = "tap:1", within = 2, check_every = 0 }', "above 0"),
+    ('{ if = "a", do = "tap:1", check_every = 2 }', "needs a within"), ('{ if = "a", then = "tap:1" }', 'Did you mean "do"?'),
+    ('{ if = "a", do = "tap:1", within = 2, every = 1 }', 'Did you mean "check_every"?'),
+    ('{ times = 3, do = "tap:1" }', 'Did you mean "repeat"?'),
     ('{ repeat = 0, do = "tap:1" }', "from 1 up"), ('{ repeat = -1, do = "tap:1" }', "[behavior]"),
     ('{ repeat = 2.0, do = "tap:1" }', "from 1 up"), ('{ repeat = true, do = "tap:1" }', "from 1 up"),
     ('{ if = "a", do = "click" }', "click:left"), ('"heal"', "write do:heal"), ("5", "a step is text in quotes"),
@@ -304,6 +316,12 @@ def test_a_missing_macro_in_a_branch(macros):
     macros(main='{ if = "a", do = "ghost" }')
     with pytest.raises(MissingMacroError, match='step 1 .if "a".: there is no macro called "ghost"'):
         _load()
+    macros(main='{ if = "a", do = [{ repeat = 2, do = ["do:ghost"] }] }')
+    with pytest.raises(MissingMacroError) as caught:
+        _load()
+    assert str(caught.value).startswith(
+        'main.toml, step 1 (if "a"), step 1 (repeat 2), step 1 ("do:ghost"): there is no macro'
+    )
 
 
 @pytest.mark.parametrize("line, problem", [
@@ -397,7 +415,7 @@ def _everything():
         MacroBuilder()
         .check("a", 0, 0, "#FF0000")
         .check("b", 1, 0, "#FF0000", 7.5, size=(3, 4), min_percent=12.5, method="hue")
-        .if_("a and not b", "tap:1", within=2, every=0.25)
+        .if_("a and not b", "tap:1", within=2, check_every=0.25)
         .else_if("b", ["tap:2", 'type:say "hi" \\o/', "do:heal"])
         .else_(MacroBuilder().check("c", 2, 0, "#FF0000").if_("c", "heal").else_("skip:rest").tap("x", 0.1))
         .repeat_steps(3, MacroBuilder().tap("r").repeat_steps(2, [
@@ -413,7 +431,7 @@ def test_python_and_toml_give_the_same_steps(macros):
     path = builder.save("main")
     assert loader.load_macro("main").actions == loader.resolve_do_actions(builder._actions, builder._checks)
     text = path.read_text(encoding="utf-8")
-    assert '{ if = "a and not b", within = 2, every = 0.25, do = "tap:1" },' in text
+    assert '{ if = "a and not b", within = 2, check_every = 0.25, do = "tap:1" },' in text
     assert max(map(len, text.splitlines())) < 120
 
 
@@ -433,6 +451,64 @@ def test_python_mistakes(macros):
         MacroBuilder().check("a", 1, 1, "#FFF").check("a", 2, 2, "#FFF")
     with pytest.raises(ValueError, match="joins checks"):
         MacroBuilder().check("or", 1, 1, "#FFF")
+
+
+def test_lists_are_copied_and_tuples_work(macros):
+    inner = ["tap:2"]
+    steps = ["tap:1", {"repeat": 2, "do": inner}]
+    builder = MacroBuilder().repeat_steps(1, steps).repeat_steps(2, ("tap:3",))
+    steps.clear()
+    inner.append("tap:x")
+    assert _keys(loader.resolve_do_actions(builder._actions)) == "12233"
+
+
+@pytest.mark.parametrize("inner", [
+    MacroBuilder().tap("a").repeat(3), MacroBuilder().every(1), MacroBuilder().exit_key("f8"),
+    MacroBuilder().hotkey("f6"), MacroBuilder().expand("x", "y"),
+])
+def test_settings_of_an_inner_builder_are_not_dropped_silently(inner):
+    with pytest.raises(ValueError, match="use repeat_steps"):
+        MacroBuilder().else_(inner)
+
+
+def test_a_profile_cannot_be_an_inner_builder():
+    from keydaemon import _ProfileBuilder
+    with pytest.raises(ValueError, match="give its name"):
+        MacroBuilder().else_(_ProfileBuilder("team"))
+
+
+def test_deep_nesting_saves_quickly():
+    from keydaemon.export import builder_to_toml
+    builder = MacroBuilder().tap("a")
+    for _ in range(40):
+        builder = MacroBuilder().repeat_steps(2, builder)
+    started = time.perf_counter()
+    builder_to_toml(builder, "deep")
+    assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize("builder", [
+    MacroBuilder().do("main"), MacroBuilder().if_color(1, 2, "#FFF", "main"),
+    MacroBuilder().repeat_steps(2, [{"repeat": 2, "do": "main"}]),
+])
+def test_cannot_save_a_macro_that_runs_itself(macros, builder):
+    macros(main='"tap:a"')
+    with pytest.raises(MacroError, match="running itself"):
+        builder.save("main")
+    assert _load() == [TapAction("a")]
+
+
+def test_control_characters_survive_saving(macros):
+    builder = MacroBuilder().type("a\tb\r\x1b")
+    builder.save("main")
+    assert _load() == builder._actions
+
+
+def test_mistakes_in_checks_from_python(macros):
+    with pytest.raises(ValueError, match="text in quotes"):
+        MacroBuilder().check(5, 1, 1, "#FFF")
+    with pytest.raises(ValueError, match="too many"):
+        parse_condition("not " * 5000 + "a", CHECKS)
 
 
 def test_the_plans_example_loads(macros):

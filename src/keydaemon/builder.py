@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from keydaemon._types import COLOR_METHOD, COLOR_POLL_INTERVAL, LOOP_FOREVER
@@ -302,7 +303,7 @@ class MacroBuilder:
         do: str | list | MacroBuilder,
         *,
         within: float | None = None,
-        every: float | None = None,
+        check_every: float | None = None,
     ) -> MacroBuilder:
         """Run `do` if `condition` is true, such as "bag_full and not in_menu".
 
@@ -312,9 +313,9 @@ class MacroBuilder:
         steps and checks are used.
 
         `within` keeps looking for up to that many seconds, every half second unless
-        `every` says otherwise. Running out of time is the same as not being true.
+        `check_every` says otherwise. Running out of time is the same as not being true.
         """
-        return self._add_if("if", condition, do, within, every)
+        return self._add_if("if", condition, do, within, check_every)
 
     def else_if(
         self,
@@ -322,10 +323,10 @@ class MacroBuilder:
         do: str | list | MacroBuilder,
         *,
         within: float | None = None,
-        every: float | None = None,
+        check_every: float | None = None,
     ) -> MacroBuilder:
         """Right after if_() or else_if(): run `do` if none before it ran and this is true."""
-        return self._add_if("else_if", condition, do, within, every)
+        return self._add_if("else_if", condition, do, within, check_every)
 
     def else_(self, do: str | list | MacroBuilder) -> MacroBuilder:
         """Right after if_() or else_if(): run `do` if none of them ran."""
@@ -334,15 +335,27 @@ class MacroBuilder:
 
     def _add_if(
         self, kind: str, condition: str, do: str | list | MacroBuilder,
-        within: float | None, every: float | None,
+        within: float | None, check_every: float | None,
     ) -> MacroBuilder:
-        table = {kind: condition, "within": within, "every": every, "do": self._steps(do)}
+        table = {
+            kind: condition, "within": within, "check_every": check_every, "do": self._steps(do),
+        }
         self._actions.append(TableStep({k: v for k, v in table.items() if v is not None}))
         return self
 
     def _steps(self, do: str | list | MacroBuilder) -> str | list:
         if not isinstance(do, MacroBuilder):
-            return do
+            # A copy, so that changing the list later doesn't change this macro.
+            return deepcopy(list(do)) if isinstance(do, (list, tuple)) else do
+        new = vars(MacroBuilder())
+        extra = [name for name, value in vars(do).items()
+                 if name not in ("_actions", "_checks") and value != new.get(name)]
+        if extra:
+            raise ValueError(
+                "only the steps and checks of a builder can be used inside another one, and this "
+                "one also has settings such as a hotkey, every() or repeat(). To repeat some "
+                "steps, use repeat_steps(). To run a saved macro, give its name"
+            )
         for name, check in do._checks.items():
             self._add_check(name, check)
         return list(do._actions)
@@ -477,6 +490,6 @@ class MacroBuilder:
         )
         text = builder_to_toml(self, name=name, description=description)
         path = macro_path(name)
-        check_saved(text, path.name)
+        check_saved(text, path)
         path.write_text(text, encoding="utf-8")
         return path

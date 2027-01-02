@@ -367,7 +367,7 @@ class Branch:
         from keydaemon.scheduler import _interruptible_sleep  # runtime import avoids a cycle
         started = time.monotonic()
         while not stop_requested():
-            if self.condition is None or self.condition.is_true(answers):
+            if self.condition is None or self.condition.is_true(answers, stop_requested):
                 return True
             left = started + (self.within or 0) - time.monotonic()
             if left <= 0:
