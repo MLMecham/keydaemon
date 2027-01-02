@@ -30,6 +30,8 @@ from keydaemon.actions import (
     WaitAction,
     WaitForColorAction,
 )
+from keydaemon._settings import check_settings
+from keydaemon.errors import MacroError, MissingMacroError, did_you_mean
 from keydaemon.guard import ensure_kill_key_unreachable
 
 
@@ -37,67 +39,75 @@ from keydaemon.guard import ensure_kill_key_unreachable
 # Action string parser dispatch table — add new types here, nowhere else
 # ---------------------------------------------------------------------------
 
+_NUMBER = r"\s*((?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*"
+_WHOLE = r"\s*([-+]?\d+)\s*"
+_KEY = r"(:|[^:]+)"  # tap:: taps the colon key
+
+# What comes after the verb of each simple step, and an example for when it doesn't match.
+_STEP_FORMS = {
+    "tap": (rf"{_KEY}(?::{_NUMBER})?", "tap:space, or tap:w:2 to hold it for 2 seconds"),
+    "press": (_KEY, "press:shift"),
+    "release": (_KEY, "release:shift"),
+    "type": (r"(.+)", "type:hello"),
+    "wait": (_NUMBER, "wait:0.5, in seconds"),
+    "click": (r"(?:\s*([^:]+?)\s*(?::\s*(\d+)\s*)?)?", "click:left, or click:left:2"),
+    "move_to": (rf"{_WHOLE},{_WHOLE}(?::\s*(smooth)\s*)?", "move_to:500,300 or move_to:500,300:smooth"),
+    "move_by": (rf"{_WHOLE},{_WHOLE}(?::\s*(smooth)\s*)?", "move_by:-50,0 or move_by:-50,0:smooth"),
+    "scroll": (rf"{_WHOLE}(?::\s*(horizontal)\s*)?", "scroll:-3 or scroll:3:horizontal"),
+    "stop": (r"\s*(self|all)\s*", "stop:self or stop:all"),
+    "do": (r"\s*([^:]+?)\s*", "do:heal, with the name of a macro"),
+}
+_COLOR_STEPS = ("wait_for_color", "if_color")
+
+
 def _parse_action(raw: str, source_path: Path, seen: set[str]) -> list[Action]:
-    """Parse one action string into one or more Action objects."""
-    parts = raw.split(":", 3)
-    verb = parts[0].lower()
+    """Parse one action string into one or more Action objects.
 
-    if verb == "tap":
-        key = parts[1]
-        duration = float(parts[2]) if len(parts) > 2 else None
-        return [TapAction(key=key, duration=duration)]
-
-    if verb == "press":
-        return [PressAction(key=parts[1])]
-
-    if verb == "release":
-        return [ReleaseAction(key=parts[1])]
-
-    if verb == "type":
-        return [TypeAction(text=":".join(parts[1:]))]
-
-    if verb == "wait":
-        return [WaitAction(seconds=float(parts[1]))]
-
-    if verb == "click":
-        button = parts[1] if len(parts) > 1 else "left"
-        count = int(parts[2]) if len(parts) > 2 else 1
-        return [ClickAction(button=button, count=count)]
-
-    if verb == "move_to":
-        coords = parts[1].split(",")
-        x, y = int(coords[0]), int(coords[1])
-        smooth = len(parts) > 2 and parts[2] == "smooth"
-        return [MoveToAction(x=x, y=y, smooth=smooth)]
-
-    if verb == "move_by":
-        coords = parts[1].split(",")
-        dx, dy = int(coords[0]), int(coords[1])
-        smooth = len(parts) > 2 and parts[2] == "smooth"
-        return [MoveByAction(dx=dx, dy=dy, smooth=smooth)]
-
-    if verb == "scroll":
-        amount = int(parts[1])
-        horizontal = len(parts) > 2 and parts[2] == "horizontal"
-        return [ScrollAction(amount=amount, horizontal=horizontal)]
-
-    if verb == "wait_for_color":
-        return [_parse_wait_for_color(raw, parts)]
-
-    if verb == "if_color":
+    Raises ValueError saying what is wrong with it; _parse_sequence adds where it is.
+    """
+    verb, _, rest = raw.partition(":")
+    verb = verb.strip().lower()
+    if verb in _COLOR_STEPS:
+        parts = raw.split(":", 3)
+        if verb == "wait_for_color":
+            return [_parse_wait_for_color(raw, parts)]
         return [_resolve_branches(_parse_if_color(raw, parts), source_path, seen)]
+    if verb not in _STEP_FORMS:
+        hint = did_you_mean(verb, [*_STEP_FORMS, *_COLOR_STEPS])
+        raise ValueError(f'there is no step called "{verb}".{hint}')
+    form, example = _STEP_FORMS[verb]
+    found = re.fullmatch(form, rest, re.DOTALL)
+    if found is None:
+        raise ValueError(f"write it like {example}")
+    args = found.groups()
 
+    if verb in ("tap", "press", "release"):
+        key = args[0] if len(args[0]) == 1 else args[0].strip()  # one space is the space bar
+        if verb == "tap":
+            return [TapAction(key=key, duration=float(args[1]) if args[1] else None)]
+        return [PressAction(key=key) if verb == "press" else ReleaseAction(key=key)]
+    if verb == "type":
+        return [TypeAction(text=args[0])]
+    if verb == "wait":
+        return [WaitAction(seconds=float(args[0]))]
+    if verb == "click":
+        return [ClickAction(button=args[0] or "left", count=int(args[1] or 1))]
+    if verb == "move_to":
+        return [MoveToAction(x=int(args[0]), y=int(args[1]), smooth=bool(args[2]))]
+    if verb == "move_by":
+        return [MoveByAction(dx=int(args[0]), dy=int(args[1]), smooth=bool(args[2]))]
+    if verb == "scroll":
+        return [ScrollAction(amount=int(args[0]), horizontal=bool(args[1]))]
     if verb == "stop":
-        if parts[1] == "self":
-            return [SelfStopAction()]
-        if parts[1] == "all":
-            return [KillAllAction()]
-        raise ValueError(f"Unknown stop target: {parts[1]!r} (use 'self' or 'all')")
+        return [SelfStopAction() if args[0] == "self" else KillAllAction()]
+    return _load_do(args[0], source_path, seen)
 
-    if verb == "do":
-        return _load_do(parts[1], source_path, seen)
 
-    raise ValueError(f"Unknown action verb: {verb!r} in {raw!r}")
+def _number(text: str) -> float:
+    found = re.fullmatch(_NUMBER, text)
+    if found is None:
+        raise ValueError(f'"{text.strip()}" is not a number')
+    return float(found[1])
 
 
 def _parse_area(raw: str, parts: list[str]) -> tuple[int, int, tuple[int, int] | None]:
@@ -107,15 +117,15 @@ def _parse_area(raw: str, parts: list[str]) -> tuple[int, int, tuple[int, int] |
     ) if len(parts) > 2 else None
     if not found:
         raise ValueError(
-            f"Bad color check {raw!r} (expected a pixel like 120,980:#C0392B "
-            f"or an area like 100,900,300x50:#C0392B)"
+            f"write the place and color like {parts[0]}:120,980:#C0392B for a pixel, "
+            f"or {parts[0]}:100,900,300x50:#C0392B for an area"
         )
     x, y, width, height = found.groups()
     return int(x), int(y), (int(width), int(height)) if width else None
 
 
 def _parse_percent(text: str) -> float:
-    return float(text.strip().removesuffix("%"))
+    return _number(text.strip().removesuffix("%"))
 
 
 def _parse_wait_for_color(raw: str, parts: list[str]) -> WaitForColorAction:
@@ -128,11 +138,11 @@ def _parse_wait_for_color(raw: str, parts: list[str]) -> WaitForColorAction:
         try:
             if name not in ("timeout", "every", "min") or name in options:
                 raise ValueError
-            options[name] = _parse_percent(value) if name == "min" else float(value or part)
+            options[name] = _parse_percent(value) if name == "min" else _number(value or part)
         except ValueError:
             raise ValueError(
-                f"Bad wait_for_color option {part!r} in {raw!r} "
-                f"(expected timeout=30, every=0.2 or min=30%, once each)"
+                f'"{part}" isn\'t an option it knows. It can have timeout=30, every=0.2 '
+                f"and min=30%, once each"
             ) from None
     return WaitForColorAction(
         x=x, y=y, hex_color=parts[2], size=size, timeout=options.get("timeout"),
@@ -154,8 +164,8 @@ def _parse_if_color(raw: str, parts: list[str]) -> IfColorAction:
         name = name.strip()
         if name not in ("then", "else", "min") or not value.strip() or name in options:
             raise ValueError(
-                f"Bad if_color option {part!r} in {raw!r} (expected then=, else= or min=30%, "
-                f"once each, where then and else are a macro name or one step like tap:h)"
+                f'"{part}" isn\'t an option it knows. It can have then=, else= and min=30%, '
+                f"once each, where then and else are a macro name or one step like tap:h"
             )
         options[name] = value.lstrip() if ":" in value else value.strip()
     return IfColorAction(
@@ -174,8 +184,8 @@ def _resolve_branches(action: IfColorAction, source_path: Path, seen: set[str]) 
             return tuple(_load_do(branch, source_path, seen))
         if branch.lower().startswith("if_color:"):
             raise ValueError(
-                f"An if_color can't go straight inside another: {branch!r}. "
-                f"Save it as its own macro and use that macro's name"
+                "an if_color can't go straight inside another. Save the inner one as its own "
+                "macro and use that macro's name"
             )
         return tuple(_parse_action(branch, source_path, seen))
 
@@ -191,7 +201,7 @@ def _load_do(name: str, source_path: Path, seen: set[str]) -> list[Action]:
     path = macro_path(name)
     key = str(path.resolve())
     if key in seen:
-        raise ValueError(f"Circular do reference detected: {name!r}")
+        raise ValueError(f'Circular macros: "{name}" would end up running itself')
     seen = seen | {key}
     data = _read_toml(path)
     # Profiles declare their type in [trigger] or [meta] (see is_profile).
@@ -201,7 +211,7 @@ def _load_do(name: str, source_path: Path, seen: set[str]) -> list[Action]:
         or "manual"
     )
     if trigger_type == "profile":
-        raise ValueError(f"Cannot use 'do' with a profile macro: {name!r}")
+        raise ValueError(f'"{name}" is a profile, and a step can only run a macro')
     return _parse_sequence(data.get("actions", {}).get("sequence", []), path, seen)
 
 
@@ -228,16 +238,38 @@ def resolve_do_actions(actions: list[Action]) -> list[Action]:
 
 def _parse_sequence(raw_list: list[str], source_path: Path, seen: set[str]) -> list[Action]:
     actions: list[Action] = []
-    for raw in raw_list:
-        actions.extend(_parse_action(raw, source_path, seen))
+    for number, raw in enumerate(raw_list, start=1):
+        where = f"{source_path.name}, step {number}"
+        if not isinstance(raw, str):
+            raise MacroError(f'{where}: a step is text in quotes, like "tap:space"')
+        try:
+            actions.extend(_parse_action(raw, source_path, seen))
+        except MissingMacroError as e:
+            raise MissingMacroError(f'{where} ("{raw}"): {e}') from None
+        except MacroError:
+            raise  # a step inside a macro this one runs, which already says where
+        except ValueError as e:
+            raise MacroError(f'{where} ("{raw}"): {e}') from None
     return actions
 
 
 def _read_toml(path: Path) -> dict[str, Any]:
+    """Read a macro file, or raise MacroError if it has a mistake in it."""
     if not path.exists():
-        raise FileNotFoundError(f"Macro file not found: {path}")
-    with open(path, "rb") as f:
-        return tomllib.load(f)
+        raise MissingMacroError(f'there is no macro called "{path.stem}" in {path.parent}')
+    try:
+        text = path.read_bytes().decode("utf-8-sig")  # Notepad can add a mark at the start
+    except UnicodeDecodeError:
+        raise MacroError(f"{path.name} isn't saved as UTF-8 text") from None
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise MacroError(f"{path.name} isn't valid TOML: {e}") from None
+    try:
+        check_settings(data)
+    except ValueError as e:
+        raise MacroError(f"{path.name}: {e}") from None
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -292,13 +324,17 @@ def load_macro(name: str) -> LoadedMacro:
 
     if trigger_type == "expand":
         expand_actions = _parse_sequence(actions_data.get("sequence", []), path, seen)
-        ensure_kill_key_unreachable(expand_actions, exit_key=exit_key, name=name)
+        # It can be typed again while still holding keys from last time.
+        ensure_kill_key_unreachable(
+            expand_actions, exit_key=exit_key, name=name, repeat_times=LOOP_FOREVER
+        )
         pattern = trigger.get("pattern")
         replace = behavior.get("replace")
         expansions = dict(data.get("expansions", {}))
         if not pattern and not expansions:
-            raise ValueError(
-                f"Macro {name!r}: an expand macro needs a pattern or an [expansions] entry"
+            raise MacroError(
+                f"{path.name}: a text trigger needs a pattern under [trigger], or a line "
+                f"under [expansions]"
             )
 
         # No pattern may appear inside any replacement — typing that
@@ -308,10 +344,9 @@ def load_macro(name: str) -> LoadedMacro:
         for pat in all_patterns:
             for rep in all_replacements:
                 if pat in rep:
-                    raise ValueError(
-                        f"Macro {name!r}: replacement text {rep!r} contains the "
-                        f"trigger pattern {pat!r} — typing it would re-trigger "
-                        f"an expansion forever"
+                    raise MacroError(
+                        f'{path.name}: the replacement "{rep}" contains the pattern '
+                        f'"{pat}", so typing it would re-trigger it forever'
                     )
         return LoadedMacro(
             name=name,
@@ -336,6 +371,7 @@ def load_macro(name: str) -> LoadedMacro:
         hotkey=trigger.get("hotkey"),
         exit_key=exit_key,
         name=name,
+        repeat_times=repeat_times,
     )
 
     return LoadedMacro(
@@ -360,7 +396,7 @@ def load_profile(name: str) -> list[str]:
     data = _read_toml(path)
     trigger_type = data.get("meta", {}).get("type") or data.get("trigger", {}).get("type", "")
     if trigger_type != "profile":
-        raise ValueError(f"{name!r} is not a profile (type = {trigger_type!r})")
+        raise MacroError(f"{path.name} is a macro, not a profile")
     return data.get("macros", {}).get("run", [])
 
 

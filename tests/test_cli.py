@@ -85,6 +85,7 @@ def test_detach_writes_per_name_pid_file(tmp_path, monkeypatch):
     _pid_setup(tmp_path, monkeypatch)
     monkeypatch.setattr(cli, "log_file", lambda: tmp_path / "log.txt")
     monkeypatch.setattr(cli, "macro_path", lambda n: tmp_path / f"{n}.toml")
+    monkeypatch.setattr("keydaemon.loader.macro_path", lambda n: tmp_path / f"{n}.toml")
     (tmp_path / "afk.toml").write_text("")  # the macro exists
 
     class FakeProc:
@@ -100,6 +101,7 @@ def test_detach_writes_per_name_pid_file(tmp_path, monkeypatch):
 def test_detach_refuses_second_run_of_same_name(tmp_path, monkeypatch):
     _pid_setup(tmp_path, monkeypatch)
     monkeypatch.setattr(cli, "macro_path", lambda n: tmp_path / f"{n}.toml")
+    monkeypatch.setattr("keydaemon.loader.macro_path", lambda n: tmp_path / f"{n}.toml")
     (tmp_path / "afk.toml").write_text("")  # the macro exists
     (tmp_path / "afk.pid").write_text("111")
     monkeypatch.setattr(cli, "_pid_alive", lambda pid: True)
@@ -284,6 +286,7 @@ def test_stop_all_asks_every_run_before_waiting(tmp_path, monkeypatch):
 def test_detach_clears_a_stale_stop_file_and_passes_it_on(tmp_path, monkeypatch):
     _pid_setup(tmp_path, monkeypatch)
     monkeypatch.setattr(cli, "log_file", lambda: tmp_path / "log.txt")
+    monkeypatch.setattr("keydaemon.loader.macro_path", lambda n: tmp_path / f"{n}.toml")
     monkeypatch.setattr(cli, "macro_path", lambda n: tmp_path / f"{n}.toml")
     (tmp_path / "afk.toml").write_text("")
     (tmp_path / "afk.stop").touch()  # would end the new run instantly

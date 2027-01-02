@@ -311,7 +311,8 @@ class MacroBuilder:
         # sequence — a sub-macro must not be able to smuggle in kill-combo keys.
         actions = resolve_do_actions(self._actions)
         ensure_kill_key_unreachable(
-            actions, hotkey=self._hotkey, exit_key=self._exit_key
+            actions, hotkey=self._hotkey, exit_key=self._exit_key,
+            repeat_times=self._passes(),
         )
         if self._expansions or self._expand_pattern is not None:
             if self._hotkey is not None:
@@ -342,6 +343,10 @@ class MacroBuilder:
         p.start()
         return runner
 
+    def _passes(self) -> int:
+        """How many times the steps can run while still holding keys from before."""
+        return LOOP_FOREVER if self._expand_pattern is not None else self._repeat_times
+
     def save(self, name: str, description: str = ""):
         """
         Write this macro to the keydaemon macros directory as `<name>.toml`,
@@ -360,7 +365,8 @@ class MacroBuilder:
         from keydaemon.guard import ensure_kill_key_unreachable
 
         ensure_kill_key_unreachable(
-            self._actions, hotkey=self._hotkey, exit_key=self._exit_key, name=name
+            self._actions, hotkey=self._hotkey, exit_key=self._exit_key, name=name,
+            repeat_times=self._passes(),
         )
         text = builder_to_toml(self, name=name, description=description)
         path = macro_path(name)

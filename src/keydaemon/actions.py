@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from keydaemon import _windows
+from keydaemon._keys import check_button, check_key
 from keydaemon._types import (
     MOUSE_BUTTONS,
     POSITION_JITTER_PX,
@@ -75,6 +76,9 @@ class TapAction:
     key: str
     duration: float | None = None  # None = random default
 
+    def __post_init__(self) -> None:
+        check_key(self.key)
+
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         k = _resolve_key(self.key, ctrl.Key)
         hold = self.duration if self.duration is not None else random.uniform(TAP_DURATION_MIN, TAP_DURATION_MAX)
@@ -95,6 +99,9 @@ class TapAction:
 class PressAction:
     key: str
 
+    def __post_init__(self) -> None:
+        check_key(self.key, also=MOUSE_BUTTONS)
+
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         if self.key in MOUSE_BUTTONS:
             btn = _resolve_button(self.key, ctrl.Button)
@@ -110,6 +117,9 @@ class PressAction:
 @dataclass(frozen=True)
 class ReleaseAction:
     key: str
+
+    def __post_init__(self) -> None:
+        check_key(self.key, also=MOUSE_BUTTONS)
 
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         if self.key in MOUSE_BUTTONS:
@@ -207,6 +217,11 @@ class MoveByAction:
 class ClickAction:
     button: str = "left"
     count: int = 1
+
+    def __post_init__(self) -> None:
+        check_button(self.button)
+        if self.count < 1:
+            raise ValueError(f"it has to click at least once, not {self.count} times")
 
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         btn = _resolve_button(self.button, ctrl.Button)

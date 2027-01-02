@@ -3,12 +3,14 @@ import pytest
 
 from keydaemon.actions import (
     ClickAction,
+    IfColorAction,
     KillAllAction,
     PressAction,
     ReleaseAction,
     SelfStopAction,
     TapAction,
 )
+from keydaemon.builder import MacroBuilder
 from keydaemon.guard import KillKeyError, ensure_kill_key_unreachable
 
 
@@ -77,3 +79,42 @@ def test_partial_combo_is_fine():
 
 def test_sanctioned_stop_actions_pass():
     ensure_kill_key_unreachable([SelfStopAction(), KillAllAction()])
+
+
+# ---------------------------------------------------------------------------
+# A combo built up over several passes of a loop
+# ---------------------------------------------------------------------------
+
+def _one_more_key_each_pass():
+    """Each pass presses one key of the combo, whichever check is true."""
+    chain = ()
+    for action in (TapAction("f12"), PressAction("alt"), PressAction("shift"), PressAction("ctrl")):
+        chain = (IfColorAction(
+            0, 0, "#FFFFFF", then="tap:a", then_actions=(action,), otherwise_actions=chain,
+        ),)
+    return list(chain)
+
+
+@pytest.mark.parametrize("repeat_times, allowed", [(1, True), (3, True), (4, False), (-1, False)])
+def test_combo_spread_over_passes(repeat_times, allowed):
+    actions = _one_more_key_each_pass()
+    if allowed:
+        ensure_kill_key_unreachable(actions, repeat_times=repeat_times)
+    else:
+        with pytest.raises(KillKeyError):
+            ensure_kill_key_unreachable(actions, repeat_times=repeat_times)
+
+
+def test_looping_macro_that_lets_go_each_pass_is_fine():
+    actions = [PressAction("ctrl"), PressAction("shift"), ReleaseAction("shift"), ReleaseAction("ctrl"),
+               PressAction("alt"), TapAction("f12"), ReleaseAction("alt")]
+    ensure_kill_key_unreachable(actions, repeat_times=-1)
+
+
+@pytest.mark.parametrize("builder", [
+    lambda: MacroBuilder().loop(), lambda: MacroBuilder().expand("///go"),
+])
+def test_builders_and_text_triggers_count_as_repeating(builder):
+    macro = builder().tap("f12").press("ctrl").press("shift").press("alt")
+    with pytest.raises(KillKeyError):
+        macro.run()

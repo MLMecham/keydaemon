@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, TypeAlias
 
 from keydaemon import _windows
 from keydaemon._types import GLOBAL_KILL_KEY
+from keydaemon.errors import MissingMacroError
 
 if TYPE_CHECKING:
     from keydaemon.loader import LoadedMacro
@@ -121,10 +122,12 @@ def build_profile(
     name: str,
     on_macro_exit: Callable[[str], None] | None = None,
     on_run: Callable[[str, str], None] | None = None,
+    on_error: Callable[[str, Exception], None] | None = None,
 ) -> tuple[Profile, list[LoadedMacro]]:
     """Load a profile TOML into a Profile that is ready to start, plus its macros.
 
     `on_run` is told a hotkey macro's name and "started", "finished" or "stopped".
+    `on_error` is told a macro's name and the error that ended it.
     Disabled macros are left out and listed in the profile's `skipped`.
     Shared by the CLI and keydaemon.load() so the two can't drift.
     """
@@ -135,13 +138,18 @@ def build_profile(
     loaded = []
     for macro_name in load_profile(name):
         if is_enabled(macro_name):
-            loaded.append(load_macro(macro_name))
+            try:
+                loaded.append(load_macro(macro_name))
+            except MissingMacroError as e:
+                raise MissingMacroError(f"{name}.toml: {e}") from None
         else:
             p.skipped.append(macro_name)
     for lm in loaded:
         runner = make_runner(lm)
         if on_run is not None and isinstance(runner, HotkeyRunner):
             runner.on_run = partial(on_run, lm.name)
+        if on_error is not None:
+            runner.on_error = partial(on_error, lm.name)
         p.add_runner(runner, name=lm.name, exit_key=lm.exit_key)
     return p, loaded
 

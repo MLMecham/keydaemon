@@ -56,6 +56,9 @@ class Runner:
         self._children: list[Runner] = []
         self._stopped: bool = False
         self._lock = threading.Lock()
+        # Told about an error that ended a run, on the macro's own thread. Without it,
+        # Python prints the error with its traceback.
+        self.on_error: Callable[[Exception], None] | None = None
         _ALL_RUNNERS.add(self)
 
     def add_child(self, child: Runner) -> None:
@@ -200,6 +203,10 @@ class DaemonRunner(Runner):
                 )
                 if not self._stop_event.is_set():
                     outcome = "finished"
+            except Exception as e:
+                if self.on_error is None:
+                    raise
+                self.on_error(e)
             finally:
                 # However the loop ended (finite run done, stop:self/stop:all,
                 # crash), tear down properly: cascade to children and release
@@ -282,6 +289,7 @@ class HotkeyRunner(Runner):
             jitter=self._jitter,
         )
         child.on_run = self.on_run
+        child.on_error = self.on_error
         return child
 
     def _on_activate(self) -> None:
@@ -464,6 +472,11 @@ class ExpandRunner(Runner):
         except _SelfStop:
             # stop:self / stop:all inside an expansion sequence stops this runner.
             self.stop()
+        except Exception as e:
+            _release_all_inputs(ctrl)  # the steps that would have let go never ran
+            if self.on_error is None:
+                raise
+            self.on_error(e)
         finally:
             if self._stop_event.is_set():
                 _release_all_inputs(ctrl)  # a press may have landed after the stop

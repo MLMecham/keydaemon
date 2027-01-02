@@ -16,8 +16,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from keydaemon._types import GLOBAL_KILL_KEY
+from keydaemon._types import GLOBAL_KILL_KEY, LOOP_FOREVER
 from keydaemon.actions import Action, IfColorAction, PressAction, ReleaseAction, TapAction
+from keydaemon.errors import MacroError
 
 # Left/right variants count as the modifier itself — pynput's GlobalHotKeys
 # treats <ctrl> as matching either physical key, so the guard must too.
@@ -45,7 +46,7 @@ def _combo_keys(combo: str) -> frozenset[str]:
 _KILL_COMBO = _combo_keys(GLOBAL_KILL_KEY)
 
 
-class KillKeyError(ValueError):
+class KillKeyError(MacroError):
     """A macro tried to bind or synthesize the emergency kill combo."""
 
 
@@ -64,6 +65,7 @@ def ensure_kill_key_unreachable(
     hotkey: str | None = None,
     exit_key: str | None = None,
     name: str = "macro",
+    repeat_times: int = 1,
 ) -> None:
     """Raise KillKeyError if a macro could bind or type GLOBAL_KILL_KEY.
 
@@ -71,13 +73,21 @@ def ensure_kill_key_unreachable(
     1. Key bindings (hotkey / exit_key) that cover the whole kill combo.
     2. The action sequence: walks Press/Release/Tap tracking which keys are
        held, and rejects the moment all kill-combo keys would be down at once.
-       Both sides of every if_color are walked, whichever might run.
+       Both sides of every if_color are walked, whichever might run, and a
+       repeating macro is walked again with whatever it may still be holding.
     """
     for label, binding in (("hotkey", hotkey), ("exit_key", exit_key)):
         if binding and _combo_keys(binding) >= _KILL_COMBO:
             _reject(name, f"binds its {label} to")
 
-    _walk(actions, {frozenset()}, name)
+    states: set[frozenset[str]] = {frozenset()}
+    passes = 0
+    while repeat_times == LOOP_FOREVER or passes < repeat_times:
+        before = states
+        states = before | _walk(actions, before, name)
+        if states == before:
+            break  # another pass can't hold anything new
+        passes += 1
 
 
 def _walk(
