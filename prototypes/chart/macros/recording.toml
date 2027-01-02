@@ -1,0 +1,46 @@
+# What `keydaemon capture --keys` writes: one long list and no decisions.
+[meta]
+name = "recording"
+description = "Recorded with capture"
+
+[trigger]
+type = "manual"
+hotkey = "f6"
+mode = "once"
+
+[behavior]
+repeat = 1
+
+[actions]
+sequence = [
+    "move_to:412,188",
+    "click",
+    "wait:0.8",
+    "move_to:640,352",
+    "click",
+    "wait:1.2",
+    "move_to:640,420",
+    "click",
+    "wait:0.6",
+    "move_to:1180,733",
+    "click:left:2",
+    "wait:2",
+    "move_to:1184,790",
+    "click",
+    "wait:0.45",
+    "move_to:300,610",
+    "click",
+    "wait:1.7",
+    "move_to:955,540",
+    "click",
+    "wait:0.9",
+    "move_to:1610,880",
+    "click",
+    "wait:0.7",
+    "tap:h",
+    "tap:i",
+    "wait:0.5",
+    "tap:enter",
+    "wait:2",
+    "tap:esc",
+]

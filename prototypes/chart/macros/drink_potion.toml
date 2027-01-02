@@ -1,0 +1,9 @@
+[meta]
+name = "drink_potion"
+description = "Drink a health potion"
+
+[actions]
+sequence = [
+    "tap:1",
+    "wait:1",
+]

@@ -1,0 +1,11 @@
+[meta]
+name = "sell_all"
+description = "Sell everything"
+
+[actions]
+sequence = [
+    "move_to:900,700",
+    "click",
+    "wait:0.5",
+    "tap:enter",
+]

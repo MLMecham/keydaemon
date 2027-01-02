@@ -1,0 +1,9 @@
+[meta]
+name = "open_map"
+description = "Open the map"
+
+[actions]
+sequence = [
+    "tap:m",
+    "wait:0.5",
+]

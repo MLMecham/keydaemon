@@ -1,0 +1,8 @@
+[meta]
+name = "walk_back"
+description = "Walk back"
+
+[actions]
+sequence = [
+    "tap:s:3",
+]

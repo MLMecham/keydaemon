@@ -1,0 +1,38 @@
+# The flow chart you drew: two branches, a shared box, one early way back, and an exit.
+[meta]
+name = "collect"
+description = "Gather things, and sell them when the bag is full"
+exit_key = "f8"
+
+[trigger]
+type = "manual"
+hotkey = "f6"
+
+[behavior]
+every = 0.5
+repeat = -1
+
+[checks]
+bag_full   = "1700,980,60x60:#C0392B:min=40%"
+shop_open  = "700,300,500x80:#F1C40F:min=30%"
+in_danger  = "900,300,400x300:#E74C3C:min=2%"
+quest_done = "1500,120,300x40:#2ECC71:min=20%"
+
+[actions]
+sequence = [
+    "do:open_map",
+    { if = "bag_full", do = [
+        "do:go_to_shop",
+        "tap:e",
+        { if = "shop_open", within = 5, do = "sell_all" },
+        { else = "walk_back" },
+    ] },
+    { else = [
+        "do:look_around",
+        "tap:f",
+        { if = "in_danger", do = ["do:run_away", "skip:rest"] },
+        { else = "walk_back" },
+    ] },
+    "tap:m",
+    { if = "quest_done", do = "stop:self" },
+]

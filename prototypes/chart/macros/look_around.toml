@@ -1,0 +1,10 @@
+[meta]
+name = "look_around"
+description = "Turn the camera"
+
+[actions]
+sequence = [
+    "move_by:200,0:smooth",
+    "wait:0.5",
+    "move_by:-400,0:smooth",
+]

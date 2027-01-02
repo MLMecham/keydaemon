@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keydaemon chart test</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9; --panel: #ffffff; --line: #d5dae1; --text: #1b2430; --soft: #5c6878;
+  --wire: #97a3b3; --blue: #2563c9; --blue-bg: #e8f0fd; --gold: #8a5a00; --gold-bg: #fdf2d9;
+  --red: #b3261e; --red-bg: #fdeaea; --green: #14734a; --green-bg: #e2f5ec; --purple: #6b3fb5; --purple-bg: #f1ebfc;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10151c; --panel: #182029; --line: #2f3b49; --text: #e6ebf2; --soft: #9aa7b8;
+    --wire: #5d6b7d; --blue: #8ab8ff; --blue-bg: #1a2c47; --gold: #f2c46d; --gold-bg: #3a2e14;
+    --red: #ff9d96; --red-bg: #401f1f; --green: #7bdcae; --green-bg: #14372a; --purple: #c9adff; --purple-bg: #2d2247;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: 200px 1fr 270px; grid-template-rows: auto 1fr;
+  background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 7px; padding: 5px 11px; cursor: pointer; }
+button:hover { border-color: var(--blue); }
+button:focus-visible, .box:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header h1 { font-size: 16px; margin: 0; }
+header .facts { color: var(--soft); }
+header .tools { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+nav, aside { background: var(--panel); padding: 14px; overflow: auto; }
+nav { border-right: 1px solid var(--line); }
+aside { border-left: 1px solid var(--line); }
+h2 { font-size: 12px; font-weight: 600; color: var(--soft); margin: 0 0 8px; }
+nav button { display: block; width: 100%; text-align: left; border-color: transparent; margin-bottom: 2px; }
+nav h2:not(:first-child) { margin-top: 18px; }
+main { position: relative; overflow: auto; }
+#canvas { position: relative; transform-origin: 0 0; }
+#canvas svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.wire { fill: none; stroke: var(--wire); stroke-width: 1.6; }
+.wire.back { stroke-dasharray: 5 4; }
+.wire.on { stroke: var(--green); stroke-width: 2.6; }
+.label { position: absolute; transform: translate(-50%, -50%); background: var(--bg); color: var(--soft); padding: 0 5px; font-size: 12px; white-space: nowrap; }
+.label.on { color: var(--green); font-weight: 600; }
+.box { position: absolute; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 12px;
+  border: 1.5px solid var(--line); border-radius: 8px; background: var(--panel); white-space: nowrap; }
+.box.if { background: var(--gold-bg); border-color: var(--gold); color: var(--gold); border-radius: 18px; font-weight: 600; }
+.box.macro { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); border-width: 1.5px 1.5px 1.5px 6px; cursor: pointer; }
+.box.run { border-style: double; border-width: 4px; cursor: pointer; }
+.box.run.open { align-items: stretch; justify-content: flex-start; flex-direction: column; text-align: left; padding: 6px 14px; }
+.box.run.open span { height: 21px; }
+.box.skip { background: var(--purple-bg); border-color: var(--purple); color: var(--purple); }
+.box.stop { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+.box.end { border-radius: 18px; color: var(--soft); background: var(--bg); }
+.box.on { box-shadow: 0 0 0 3px var(--green); }
+.box.linked { box-shadow: 0 0 0 3px var(--gold); }
+.group { position: absolute; border: 1.5px dashed var(--purple); border-radius: 12px; }
+.group b { position: absolute; top: 5px; left: 12px; font-size: 12px; color: var(--purple); }
+#list { padding: 20px 26px; max-width: 760px; }
+#list ol { list-style: none; margin: 0; padding: 0; }
+#list ol ol { margin-left: 13px; padding-left: 17px; border-left: 2px solid var(--line); }
+#list li > .row { display: inline-block; padding: 3px 8px; margin: 2px 0; border-radius: 6px; }
+#list .if > .row { color: var(--gold); font-weight: 600; }
+#list .macro > .row { color: var(--blue); cursor: pointer; text-decoration: underline; }
+#list .skip > .row, #list .repeat > .row { color: var(--purple); }
+#list .stop > .row { color: var(--red); }
+#list .on > .row { background: var(--green-bg); }
+.check { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.check.linked { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.check .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+.check small { color: var(--soft); display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.check .top span { overflow-wrap: anywhere; }
+.check i { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--line); flex: none; }
+.check button { min-width: 48px; padding: 2px 8px; }
+.check button[aria-pressed=true] { background: var(--green-bg); border-color: var(--green); color: var(--green); }
+.hint { color: var(--soft); }
+@media (max-width: 900px) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; }
+  nav { display: flex; gap: 4px; border: 0; } nav h2 { display: none; } nav button { width: auto; }
+  aside { border: 0; border-top: 1px solid var(--line); max-height: 34vh; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1><span class="facts" id="facts"></span>
+  <div class="tools">
+    <button data-view="down">Top to bottom</button><button data-view="across">Left to right</button><button data-view="list">List</button>
+    <button id="fold">Fold steps</button>
+    <button id="out" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="in" aria-label="Zoom in">+</button>
+  </div>
+</header>
+<nav id="names"></nav>
+<main id="main"><div id="canvas"></div><div id="list" hidden></div></main>
+<aside id="checks"></aside>
+<script>
+"use strict";
+const MACROS = /*MACROS*/[];
+const byName = Object.fromEntries(MACROS.map(m => [m.name, m]));
+const $ = id => document.getElementById(id);
+const saved = new URLSearchParams(location.hash.slice(1));
+const state = {
+  macro: byName[saved.get("macro")] ? saved.get("macro") : MACROS[0].name,
+  view: saved.get("view") || "down", fold: saved.get("fold") !== "0", zoom: 1,
+  open: new Set(), yes: new Set((saved.get("yes") || "").split(",").filter(Boolean)),
+};
+
+// Number every node once, so clicks, highlights and folding can refer to it.
+let count = 0;
+const number = nodes => nodes.forEach(n => {
+  n.id = ++count;
+  if (n.body) number(n.body);
+  if (n.branches) n.branches.forEach(b => number(b.body));
+});
+MACROS.forEach(m => number(m.body));
+
+const names = expr => typeof expr === "string" ? [expr] : expr.slice(1).flatMap(names);
+const holds = expr => typeof expr === "string" ? state.yes.has(expr)
+  : expr[0] === "not" ? !holds(expr[1]) : expr[0] === "and" ? expr.slice(1).every(holds) : expr.slice(1).some(holds);
+
+// Which nodes and branches one pass would go through, with the answers chosen on the right.
+function trace(macro) {
+  const on = new Set(["start"]);
+  let skipped = false;  // on the way out of a round because of "skip the rest"
+  const walk = nodes => nodes.every(n => {
+    on.add("n" + n.id);
+    if (n.t === "skip") { skipped = true; return false; }
+    if (n.t === "stop") return false;
+    if (n.t === "repeat") {  // it catches a skip: that only ends one round of it
+      const done = walk(n.body) || skipped;
+      skipped = false;
+      if (done) on.add("n" + n.id + "x");
+      return done;
+    }
+    if (n.t !== "if") return true;
+    let i = n.branches.findIndex(b => b.cond === null || holds(b.expr));
+    for (let j = 0; j < (i < 0 ? n.branches.length : i + 1); j++) on.add(`n${n.id}c${j}`);
+    if (i < 0) { on.add(`n${n.id}b${n.branches.length}`); on.add(`n${n.id}b${n.branches.length}x`); return true; }
+    on.add(`n${n.id}b${i}`);
+    const done = walk(n.branches[i].body);
+    if (done) on.add(`n${n.id}b${i}x`);
+    return done;
+  });
+  if (walk(macro.body) || skipped) on.add("end");
+  return on;
+}
+
+function folded(nodes) {
+  if (!state.fold) return nodes;
+  const out = [];
+  let run = [];
+  const flush = () => {
+    if (run.length > 2) out.push({ t: "run", id: run[0].id, steps: run }); else out.push(...run);
+    run = [];
+  };
+  nodes.forEach(n => { if (n.t === "step") run.push(n); else { flush(); out.push(n); } });
+  flush();
+  return out;
+}
+function runTitle(steps) {
+  const some = (verb, one) => { const k = steps.filter(s => s.verb === verb).length; return k ? `${k} ${one}${k > 1 ? "s" : ""}` : ""; };
+  const seconds = steps.reduce((total, s) => total + s.seconds, 0);
+  const shown = ["click", "tap", "move_by", "wait"];
+  const more = steps.filter((s, i) => !shown.includes(s.verb) && !(s.verb === "move_to" && steps[i + 1]?.verb === "click")).length;
+  const parts = [some("click", "click"), some("tap", "key"), some("move_by", "move"), seconds ? `${+seconds.toFixed(1)} s` : ""].filter(Boolean);
+  return (parts.length ? parts.join(", ") + (more ? ` + ${more} more` : "") : `${steps.length} steps`);
+}
+
+// ---- Layout. "m" is the direction the macro flows in, "c" is across it. ----
+const GAP = 30, SIDE = 34;
+const pen = document.createElement("canvas").getContext("2d");
+const textWidth = (text, bold) => { pen.font = `${bold ? 600 : 400} 14px system-ui, "Segoe UI", sans-serif`; return pen.measureText(text).width; };
+let across = false, repeats = 0;  // repeats: how many repeat sections we are inside
+
+function box(kind, text, extra = {}) {
+  const lines = extra.lines || [text];
+  const w = Math.ceil(Math.max(...lines.map(l => textWidth(l, kind === "if")))) + 34;
+  const h = lines.length > 1 ? lines.length * 21 + 20 : 36;
+  const [m, c] = across ? [w, h] : [h, w];
+  return { m, c, axis: c / 2, ends: false, items: [{ kind, text, m: 0, c: 0, mw: m, cw: c, ...extra }], wires: [] };
+}
+const shift = (part, m, c) => ({
+  items: part.items.map(i => ({ ...i, m: i.m + m, c: i.c + c })),
+  wires: part.wires.map(w => ({ ...w, pts: w.pts.map(([a, b]) => [a + m, b + c]), at: w.at && [w.at[0] + m, w.at[1] + c] })),
+});
+function add(into, part, m, c) { const s = shift(part, m, c); into.items.push(...s.items); into.wires.push(...s.wires); }
+
+function layNode(n) {
+  const key = "n" + n.id;
+  if (n.t === "step") return box("step", n.text, { key });
+  if (n.t === "macro") return box("macro", n.name, { key, macro: n.name });
+  if (n.t === "stop") return { ...box("stop", n.text, { key }), ends: true };
+  if (n.t === "skip") return { ...box("skip", repeats ? "Next round of this repeat" : "Skip the rest", { key, back: !repeats }), ends: true };
+  if (n.t === "run") {
+    const open = state.open.has(n.id);
+    const title = runTitle(n.steps);
+    return box("run", title, { key, run: n.id, lines: open ? n.steps.map(s => s.text) : undefined, open });
+  }
+  if (n.t === "repeat") return layRepeat(n, key);
+  return !across && n.branches.length > 2 ? layLadder(n, key) : laySplit(n, key);
+}
+
+function laySeq(nodes) {
+  const parts = folded(nodes).map(n => [n, layNode(n)]);
+  const out = { m: 0, c: 0, axis: 0, ends: false, items: [], wires: [] };
+  if (!parts.length) return { ...out, c: 24, axis: 12 };
+  out.axis = Math.max(...parts.map(([, p]) => p.axis));
+  out.c = out.axis + Math.max(...parts.map(([, p]) => p.c - p.axis));
+  parts.forEach(([n, p], i) => {
+    if (i) {
+      if (!out.ends) out.wires.push({ pts: [[out.m, out.axis], [out.m + GAP, out.axis]], arrow: true, key: "n" + n.id });
+      out.m += GAP;
+    }
+    add(out, p, out.m, out.axis - p.axis);
+    out.m += p.m;
+    out.ends = p.ends;
+  });
+  return out;
+}
+
+const skips = nodes => nodes.some(n => n.t === "skip" || (n.branches || []).some(b => skips(b.body)));
+
+function layRepeat(n, key) {
+  repeats++;
+  const inner = laySeq(n.body), before = across ? 20 : 34, pad = 18;
+  const least = textWidth(`Repeat ${n.times} times`, true) + 30;
+  repeats--;
+  const sideTop = across ? 32 : Math.max(pad, least - inner.axis);  // the label fits beside the line
+  const out = { m: inner.m + before + pad, c: inner.c + sideTop + (across ? pad : sideTop), axis: inner.axis + sideTop, ends: inner.ends && !skips(n.body), items: [], wires: [] };
+  out.items.push({ kind: "group", text: `Repeat ${n.times} times`, m: 0, c: 0, mw: out.m, cw: out.c });
+  out.wires.push({ pts: [[0, out.axis], [before, out.axis]], arrow: true, key });
+  add(out, inner, before, sideTop);
+  if (!inner.ends) out.wires.push({ pts: [[before + inner.m, out.axis], [out.m, out.axis]], key: key + "x" });
+  return out;
+}
+
+const question = b => b.cond + "?" + (b.within ? ` (up to ${b.within} s)` : "");
+
+// Branches side by side, as in the drawing.
+function laySplit(n, key) {
+  const chain = n.branches.length > 2 || (n.branches.length === 2 && n.branches[1].cond !== null);
+  const head = box("if", chain ? "First one that's true" : question(n.branches[0]), { key, uses: n.branches.flatMap(b => b.expr ? names(b.expr) : []) });
+  const branches = n.branches.map((b, i) => ({ part: laySeq(b.body), key: `${key}b${i}`, label: !chain ? (i ? "no" : "yes") : b.cond === null ? "otherwise" : b.cond + (b.within ? ` (up to ${b.within} s)` : "") }));
+  if (n.branches.at(-1).cond !== null) branches.push({ part: laySeq([]), key: `${key}b${n.branches.length}`, label: chain ? "none of them" : "no" });
+  const wide = Math.max(...branches.map(b => textWidth(b.label) + 16));
+  const room = across ? wide + 46 : 58;
+  let at = 0;
+  branches.forEach(b => {
+    const need = across ? 26 : textWidth(b.label) + 16;
+    b.c = at + Math.max(0, need / 2 - b.part.axis);
+    at = Math.max(b.c + b.part.c, b.c + b.part.axis + need / 2) + SIDE;
+  });
+  const spread = at - SIDE, first = branches[0], last = branches.at(-1);
+  const middle = (first.c + first.part.axis + last.c + last.part.axis) / 2;
+  const left = Math.max(0, head.axis - middle), axis = middle + left;
+  const start = head.m + room, end = start + Math.max(...branches.map(b => b.part.m));
+  const out = { m: end + 34, c: Math.max(spread + left, axis + head.c / 2), axis, ends: branches.every(b => b.part.ends), items: [], wires: [] };
+  add(out, head, 0, axis - head.axis);
+  branches.forEach(b => {
+    const c = b.c + left + b.part.axis;
+    out.wires.push({ pts: [[head.m, axis], [head.m + 14, axis], [head.m + 14, c], [start, c]], arrow: b.part.m > 0, key: b.key, label: b.label, at: [across ? head.m + 22 + wide / 2 : head.m + 33, c] });
+    add(out, b.part, start, b.c + left);
+    if (!b.part.ends) out.wires.push({ pts: [[start + b.part.m, c], [end + 18, c], [end + 18, axis], [end + 34, axis]], key: b.key + "x" });
+  });
+  return out;
+}
+
+// A long chain reads better as questions going down, with each answer beside it.
+function layLadder(n, key) {
+  const out = { m: 0, c: 0, axis: 0, ends: false, items: [], wires: [] };
+  const rows = n.branches.map((b, i) => ({ b, i, head: box("if", b.cond === null ? "otherwise" : question(b), { key: `${key}c${i}`, uses: b.expr ? names(b.expr) : [] }), part: laySeq(b.body) }));
+  const widest = Math.max(...rows.map(r => r.head.c));
+  out.axis = widest / 2;
+  const from = widest + 56, rail = from + Math.max(...rows.map(r => r.part.c)) + 22;
+  const joins = [];
+  let asked = 0;  // where the last question ends
+  rows.forEach(({ b, i, head, part }) => {
+    if (i) { out.wires.push({ pts: [[asked, out.axis], [out.m + GAP, out.axis]], arrow: true, key: `${key}c${i}`, label: "no", at: [asked + 12, out.axis] }); out.m += GAP; }
+    asked = out.m + head.m;
+    const middle = out.m + head.m / 2, one = part.items.length === 1 && part.m <= head.m;
+    const top = one ? middle - part.m / 2 : middle + 20, c = from + part.axis;
+    add(out, head, out.m, out.axis - head.axis);
+    out.wires.push({ pts: one ? [[middle, out.axis + head.c / 2], [middle, from]] : [[middle, out.axis + head.c / 2], [middle, c], [top, c]], arrow: true, key: `${key}b${i}`, label: b.cond === null ? "" : "yes", at: [middle, widest + 22] });
+    add(out, part, top, from);
+    if (!part.ends) joins.push(one ? [[[middle, from + part.c]], i] : [[[top + part.m, c], [top + part.m + 12, c]], i]);
+    out.m = Math.max(out.m + head.m, top + part.m + (one ? 0 : 12));
+  });
+  const last = n.branches.length, end = out.m + 20;
+  joins.forEach(([pts, i]) => out.wires.push({ pts: [...pts, [pts.at(-1)[0], rail], [end, rail], [end, out.axis], [end + 14, out.axis]], key: `${key}b${i}x` }));
+  if (n.branches.at(-1).cond !== null) out.wires.push({ pts: [[asked, out.axis], [end + 14, out.axis]], key: `${key}b${last}`, label: "no", at: [asked + 12, out.axis] });
+  out.ends = !joins.length && n.branches.at(-1).cond === null;
+  out.m = end + 14;
+  out.c = rail + 6;
+  return out;
+}
+
+function layMacro(macro) {
+  const loops = macro.repeat !== 1;
+  const start = box("end", "Start", { key: "start" }), inner = laySeq(macro.body);
+  const last = box("end", !loops ? "Done" : macro.every ? `Wait ${macro.every} s, then again` : "Again", { key: "end" });
+  const axis = Math.max(start.axis, inner.axis, last.axis) + (loops ? 40 : 0);
+  const out = { m: 0, c: axis + Math.max(start.c / 2, inner.c - inner.axis, last.c / 2), axis, items: [], wires: [] };
+  const first = macro.body[0];
+  add(out, start, 0, axis - start.axis);
+  if (first) out.wires.push({ pts: [[start.m, axis], [start.m + GAP, axis]], arrow: true, key: "n" + first.id });
+  const top = start.m + GAP;
+  add(out, inner, top, axis - inner.axis);
+  out.m = top + inner.m + GAP;
+  if (!inner.ends) out.wires.push({ pts: [[top + inner.m, axis], [out.m, axis]], arrow: true, key: "end" });
+  add(out, last, out.m, axis - last.axis);
+  if (loops) out.wires.push({ pts: [[out.m + last.m / 2, axis - last.axis], [out.m + last.m / 2, 8], [start.m / 2, 8], [start.m / 2, axis - start.axis]], arrow: true, key: "end", back: true });
+  out.m += last.m;
+  // "Skip the rest" goes to the end of the round along the far side, if nothing is in the way.
+  let rail = out.c + 18;
+  const end = out.items.find(i => i.key === "end");
+  out.items.filter(i => i.back).forEach(i => {
+    const c = i.c + i.cw / 2, below = i.m + i.mw + 9;
+    if (out.items.some(o => o !== i && o.kind !== "group" && o.c + o.cw > c && o.m <= below && o.m + o.mw >= below)) return;
+    out.wires.push({ pts: [[i.m + i.mw, c], [below, c], [below, rail], [end.m + end.mw / 2, rail], [end.m + end.mw / 2, end.c + end.cw]], arrow: true, key: i.key, back: true });
+    rail += 14;
+  });
+  out.c = rail;
+  return out;
+}
+
+// ---- Drawing ----
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const point = ([m, c]) => across ? [m, c] : [c, m];
+function path(pts) {  // straight lines with rounded corners
+  const p = pts.map(point).filter((a, i, all) => !i || a[0] !== all[i - 1][0] || a[1] !== all[i - 1][1]);
+  let d = `M${p[0]}`;
+  for (let i = 1; i < p.length - 1; i++) {
+    const [a, b, c] = [p[i - 1], p[i], p[i + 1]];
+    const r = Math.min(9, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, Math.hypot(c[0] - b[0], c[1] - b[1]) / 2);
+    const toward = q => { const l = Math.hypot(q[0] - b[0], q[1] - b[1]); return [b[0] + (q[0] - b[0]) * r / l, b[1] + (q[1] - b[1]) * r / l]; };
+    d += `L${toward(a)}Q${b} ${toward(c)}`;
+  }
+  return d + `L${p.at(-1)}`;
+}
+
+function drawChart(macro, on) {
+  across = state.view === "across";
+  const out = layMacro(macro), canvas = $("canvas"), PAD = 28;
+  canvas.replaceChildren();
+  const [w, h] = point([out.m, out.c]);
+  canvas.style.width = w + 2 * PAD + "px"; canvas.style.height = h + 2 * PAD + "px";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.innerHTML = `<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--wire)"/></marker><marker id="tipon" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--green)"/></marker></defs>`;
+  const g = document.createElementNS(svg.namespaceURI, "g"); g.setAttribute("transform", `translate(${PAD} ${PAD})`); svg.append(g);
+  canvas.append(svg);
+  [...out.wires].sort((a, b) => on.has(a.key) - on.has(b.key)).forEach(wire => {
+    const live = on.has(wire.key), p = document.createElementNS(svg.namespaceURI, "path");
+    p.setAttribute("d", path(wire.pts)); p.setAttribute("class", `wire${wire.back ? " back" : ""}${live ? " on" : ""}`);
+    if (wire.arrow) p.setAttribute("marker-end", live ? "url(#tipon)" : "url(#tip)");
+    g.append(p);
+    if (wire.label) { const l = el("span", "label" + (live ? " on" : ""), wire.label), [x, y] = point(wire.at); l.style.left = x + PAD + "px"; l.style.top = y + PAD + "px"; canvas.append(l); }
+  });
+  out.items.forEach(i => {
+    const e = el("div", i.kind === "group" ? "group" : `box ${i.kind}${i.open ? " open" : ""}${on.has(i.key) ? " on" : ""}`);
+    const [x, y] = point([i.m, i.c]), [bw, bh] = point([i.mw, i.cw]);
+    Object.assign(e.style, { left: x + PAD + "px", top: y + PAD + "px", width: bw + "px", height: bh + "px" });
+    if (i.kind === "group") e.append(el("b", "", i.text));
+    else if (i.open) e.append(...i.lines.map(l => el("span", "", l)));
+    else e.textContent = i.text;
+    act(e, i);
+    canvas.append(e);
+  });
+  zoom();
+}
+function act(e, i) {
+  const go = byName[i.macro] ? () => open(i.macro) : i.run ? () => { state.open.has(i.run) ? state.open.delete(i.run) : state.open.add(i.run); draw(); } : null;
+  if (go) { e.dataset.focus = i.macro || i.run; e.tabIndex = 0; e.setAttribute("role", "button"); e.onclick = go; e.onkeydown = k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } }; e.title = i.macro ? "Open this macro" : "Open or fold these steps"; }
+  if (i.uses) { e.dataset.uses = i.uses.join(" "); e.onmouseenter = () => link(i.uses); e.onmouseleave = () => link([]); }
+}
+function link(uses) { document.querySelectorAll(".check").forEach(c => c.classList.toggle("linked", uses.includes(c.dataset.name))); }
+
+function drawList(macro, on) {
+  const list = nodes => {
+    const ol = el("ol");
+    nodes.forEach(n => {
+      const row = (cls, text, key, extra = {}) => { const li = el("li", cls + (on.has(key) ? " on" : "")), r = el("span", "row", text); act(r, extra); li.append(r); ol.append(li); return li; };
+      const key = "n" + n.id;
+      if (n.t === "if") n.branches.forEach((b, i) => {
+        const word = b.cond === null ? "Otherwise" : `${i ? "Or if" : "If"} ${b.cond}${b.within ? `, waiting up to ${b.within} s` : ""}`;
+        row("if", word, `${key}b${i}`, { uses: b.expr ? names(b.expr) : undefined }).append(list(b.body));
+      });
+      else if (n.t === "repeat") row("repeat", `Repeat ${n.times} times`, key).append(list(n.body));
+      else if (n.t === "macro") row("macro", `Run ${n.name}`, key, { macro: n.name });
+      else row(n.t, n.t === "skip" ? "Skip the rest of this round" : n.text, key);
+    });
+    return ol;
+  };
+  $("list").replaceChildren(list(macro.body));
+}
+
+function drawChecks(macro) {
+  const side = $("checks"); side.replaceChildren(el("h2", "", "Checks"));
+  const all = Object.entries(macro.checks);
+  if (!all.length) { side.append(el("p", "hint", "This macro has no checks, so it always runs the same steps.")); return; }
+  side.append(el("p", "hint", "Pretend each one is yes or no. The green path is what would run."));
+  all.forEach(([name, c]) => {
+    const card = el("div", "check"), top = el("div", "top"), yes = state.yes.has(name), b = el("button", "", yes ? "yes" : "no");
+    card.dataset.name = name; b.setAttribute("aria-pressed", yes); b.setAttribute("aria-label", `${name}: ${yes ? "yes" : "no"}`);
+    b.onclick = () => { yes ? state.yes.delete(name) : state.yes.add(name); draw(); document.querySelector(`.check[data-name="${name}"] button`).focus(); };
+    top.append(el("span", "", name), b);
+    const info = el("small"), swatch = el("i"); swatch.style.background = c.color;
+    info.append(swatch, `at least ${c.min || "one pixel"}, at ${c.place.replaceAll(",", ", ")}`);
+    card.append(top, info);
+    const show = uses => document.querySelectorAll("[data-uses]").forEach(e => e.classList.toggle("linked", uses && e.dataset.uses.split(" ").includes(name)));
+    card.onmouseenter = () => show(true); card.onmouseleave = () => show(false);
+    side.append(card);
+  });
+}
+
+function zoom() { $("canvas").style.transform = `scale(${state.zoom})`; }
+function fit() {
+  const main = $("main"), canvas = $("canvas");
+  state.zoom = Math.max(.3, Math.min(1, main.clientWidth / parseFloat(canvas.style.width), main.clientHeight / parseFloat(canvas.style.height))); zoom();
+}
+function open(name) { state.macro = name; state.zoom = 1; draw(); $("main").scrollTo(0, 0); }
+
+function draw() {
+  const focus = document.activeElement?.dataset.focus;
+  render();
+  if (focus) [...document.querySelectorAll("[data-focus]")].find(e => e.dataset.focus === focus)?.focus({ preventScroll: true });
+}
+function render() {
+  const macro = byName[state.macro], on = trace(macro), list = state.view === "list";
+  $("title").textContent = macro.name;
+  $("facts").textContent = [macro.description, macro.hotkey && `starts with ${macro.hotkey.toUpperCase()}`, macro.exit_key && `quits with ${macro.exit_key.toUpperCase()}`, macro.repeat === -1 ? "repeats until stopped" : macro.repeat > 1 && `runs ${macro.repeat} times`].filter(Boolean).join(" · ");
+  const nav = $("names"); nav.replaceChildren();
+  [["Compare these", true], ["Macros they use", false]].forEach(([title, main]) => {
+    nav.append(el("h2", "", title));
+    MACROS.filter(m => m.main === main).forEach(m => { const b = el("button", "", m.name); b.dataset.focus = "nav " + m.name; b.setAttribute("aria-pressed", m.name === state.macro); b.onclick = () => open(m.name); nav.append(b); });
+  });
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === state.view));
+  $("fold").setAttribute("aria-pressed", state.fold);
+  ["fold", "in", "out", "fit"].forEach(id => $(id).hidden = list);
+  $("canvas").hidden = list; $("list").hidden = !list;
+  drawChecks(macro);
+  if (list) drawList(macro, on); else drawChart(macro, on);
+  history.replaceState(null, "", "#" + new URLSearchParams({ macro: state.macro, view: state.view, fold: state.fold ? 1 : 0, yes: [...state.yes].join(",") }));
+}
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { state.view = b.dataset.view; state.zoom = 1; draw(); $("main").scrollTo(0, 0); });
+$("fold").onclick = () => { state.fold = !state.fold; state.open.clear(); draw(); };
+$("in").onclick = () => { state.zoom = Math.min(2, state.zoom * 1.2); zoom(); };
+$("out").onclick = () => { state.zoom = Math.max(.3, state.zoom / 1.2); zoom(); };
+$("fit").onclick = fit;
+draw();
+if (saved.get("fit")) fit();
+</script>
+</body>
+</html>

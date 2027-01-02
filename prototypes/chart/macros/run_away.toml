@@ -1,0 +1,10 @@
+[meta]
+name = "run_away"
+description = "Sprint away"
+
+[actions]
+sequence = [
+    "press:shift",
+    "tap:s:2",
+    "release:shift",
+]
