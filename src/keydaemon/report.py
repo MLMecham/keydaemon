@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from keydaemon import screen
-from keydaemon.actions import Action, IfColorAction, TableStep, WaitForColorAction
+from keydaemon.actions import Action, DoAction, IfColorAction, TableStep, WaitForColorAction
 from keydaemon.checks import Check, parse_condition
-from keydaemon.loader import load_macro, load_references, own_step
+from keydaemon.loader import load_references, own_step
 
 # Reads a pixel (size None) or an area: the live screen, or a saved screenshot.
 Reader = Callable[[int, int, "tuple[int, int] | None"], Any]
@@ -89,19 +89,17 @@ def _away(distance: float, tolerance: float) -> str:
 
 
 def describe(name: str, read: Reader, from_file: bool = False) -> Iterator[str]:
-    """The lines `keydaemon check` prints for a macro. Raises MacroError if it can't load."""
-    load_macro(name)  # reports any mistake in it, or in the macros it runs
-    steps, checks = load_references(name)
-    color_steps = list(_color_steps(steps))
-    if not checks and not color_steps:
+    """The lines `keydaemon check` prints for a macro that load_macro() has no problem with."""
+    macros = _Macros()
+    rows = list(_rows(name, macros))
+    if not rows:
         yield f"{name} doesn't look at the screen: it has no checks and no color steps."
         return
 
     yield f"Checks in {name}" + (
         " (the times leave out reading the screen, about 20 ms more each):" if from_file else ":"
     )
-    rows = [*checks.items(), *color_steps]
-    with suppress(ValueError):
+    with suppress(ValueError, OSError):
         examine(rows[0][1], read)  # the first look is slower than the rest, so don't time it
     found: dict[Check, Finding] = {}
     width = max(len(label) for label, _ in rows)
@@ -109,27 +107,65 @@ def describe(name: str, read: Reader, from_file: bool = False) -> Iterator[str]:
         if check not in found:
             try:
                 found[check] = examine(check, read)
-            except ValueError as e:
+            except (ValueError, OSError) as e:
                 raise ValueError(f"{label}: {e}") from None
         finding = found[check]
         answer = "yes" if finding.matched else "no"
         yield f"  {label:{width}}  {answer:3}  {finding.seconds * 1000:4.0f} ms  {finding.detail}"
 
-    lines, _ = _Walk(checks, found).steps(steps, "  ")
+    steps, checks = macros.get(name)
+    lines, _ = _Walk(checks, found, macros).steps(steps, "  ")
     if lines:
         yield ""
         yield "What it would do now:"
         yield from lines
 
 
-def _color_steps(steps: Iterable[Any], where: str = "step ") -> Iterator[tuple[str, Check]]:
-    """Every if_color and wait_for_color step, with a label such as "step 3.1"."""
+class _Macros:
+    """The steps and checks of a macro and of those it runs, each read once."""
+
+    def __init__(self) -> None:
+        self._read: dict[str, tuple[list[Action], dict[str, Check]]] = {}
+
+    def get(self, name: str) -> tuple[list[Action], dict[str, Check]]:
+        if name not in self._read:
+            self._read[name] = load_references(name)
+        return self._read[name]
+
+
+def _rows(name: str, macros: _Macros) -> Iterator[tuple[str, Check]]:
+    """Every check and color step of a macro and the ones it runs, with a label for each."""
+    todo, done = [name], set()
+    while todo:
+        macro = todo.pop(0)
+        if macro in done:
+            continue
+        done.add(macro)
+        steps, checks = macros.get(macro)
+        start = "" if macro == name else f"{macro}: "
+        for check_name, check in checks.items():
+            yield start + check_name, check
+        for label, step in _every_step(steps):
+            if isinstance(step, DoAction):
+                todo.append(step.name)
+            else:
+                yield start + label, _check_of(step)
+
+
+def _every_step(
+    steps: Iterable[Any], where: str = "step "
+) -> Iterator[tuple[str, IfColorAction | WaitForColorAction | DoAction]]:
+    """Every step that looks at a color or runs a macro, with a label such as "step 3.1"."""
     for number, raw in enumerate(steps, start=1):
-        step = own_step(raw)
-        if isinstance(step, (IfColorAction, WaitForColorAction)):
-            yield f"{where}{number}", _check_of(step)
+        step, label = own_step(raw), f"{where}{number}"
+        if isinstance(step, (IfColorAction, WaitForColorAction, DoAction)):
+            yield label, step
+        if isinstance(step, IfColorAction):
+            for word, branch in (("then", step.then), ("else", step.otherwise)):
+                for _, inner in _every_step(_inside({"do": branch}) if branch else []):
+                    yield f"{label} {word}", inner
         elif isinstance(step, TableStep):
-            yield from _color_steps(_inside(step.table), f"{where}{number}.")
+            yield from _every_step(_inside(step.table), f"{label}.")
 
 
 def _check_of(step: IfColorAction | WaitForColorAction) -> Check:
@@ -149,9 +185,12 @@ def _inside(table: dict[str, Any]) -> list[Any]:
 class _Walk:
     """Follows a macro's steps, using the answers that were found."""
 
-    def __init__(self, checks: dict[str, Check], found: dict[Check, Finding]) -> None:
+    def __init__(
+        self, checks: dict[str, Check], found: dict[Check, Finding], macros: _Macros
+    ) -> None:
         self._checks = checks
         self._found = found
+        self._macros = macros
 
     def steps(
         self, steps: Iterable[Any], indent: str, where: str = ""
@@ -169,11 +208,19 @@ class _Walk:
                 lines.append(
                     f"{indent}step {place}  if_color: {'yes' if matched else 'no'}{_runs(inside)}"
                 )
-                ends = self.steps(inside, indent)[1]
+                more, ends = self.steps(inside, indent + "  ", f"{place}.")
+                lines += more
             elif isinstance(step, WaitForColorAction):
                 matched = self._found[_check_of(step)].matched
                 what = "yes, goes on right away" if matched else "no, would wait"
                 lines.append(f"{indent}step {place}  wait_for_color: {what}")
+            elif isinstance(step, DoAction):
+                inner, checks = self._macros.get(step.name)
+                more, ends = _Walk(checks, self._found, self._macros).steps(inner, indent + "  ")
+                if more:
+                    lines += [f"{indent}step {place}  do:{step.name}:", *more]
+                if ends == "skip:rest":  # it only ends that macro
+                    ends = None
             elif isinstance(step, TableStep):
                 more, chosen, ends = self._table(step.table, place, indent, chosen)
                 lines += more

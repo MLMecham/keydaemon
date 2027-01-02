@@ -189,7 +189,6 @@ Macros live as TOML files in your OS data dir (`%LOCALAPPDATA%\keydaemon\keydaem
 keydaemon run my_macro              # run a macro or profile (Ctrl+C to stop)
 keydaemon run my_macro --detach     # run in the background
 keydaemon stop                      # stop all detached runs
-keydaemon check fight              # show what a macro sees on the screen, without pressing anything
 keydaemon list                      # list macros, and what each profile starts
 keydaemon check fight               # show what a macro sees on the screen, pressing nothing
 keydaemon new my_macro --type manual  # scaffold a hotkey macro (loop/expand/manual/profile)

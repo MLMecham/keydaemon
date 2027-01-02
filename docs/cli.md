@@ -260,6 +260,7 @@ What it would do now:
 ```
 
 - **If a check says no when it should say yes**, compare the numbers. "Found 12.4%" when it needs 30% means `min` is too high or the area is too big. "21.2 away (up to 4 is fine)" means the color is different, so pick it again or raise `tolerance`.
+- **If the macro runs others** with `do:`, their checks are listed too, with the macro's name in front.
 - **The times** show how long each look takes. To find out whether one big area or several small ones is faster, add both as checks and compare.
 - **`--delay 3`** waits 3 seconds first, so you can switch to the game.
 - **`--save shot.png`** also saves a screenshot, and **`--image shot.png`** checks a macro against it later. That way you can adjust a check without having to get the game back into the same state. A screenshot shows everything that was on your monitors, so look at it before you share it.

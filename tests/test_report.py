@@ -129,14 +129,70 @@ def test_macro_that_never_looks(check, tmp_path):
 
 @pytest.mark.parametrize("steps, options, problem", [
     ('{ if = "green", do = [] }', [], 'no check called "green"'),
-    ('"if_color:500,5:#FF0000:then=heal"', [], "step 1: 500,5 is outside the picture"),
     ("", ["--save", "a.jpg"], ".png"), ("", ["--save", "a.png", "--image", "pyproject.toml"], "don't go with it"),
-    ("", ["--image", "pyproject.toml"], "isn't a picture"),
+    ("", ["--image", "pyproject.toml"], "isn't a picture"), ("", ["--delay", "nan"], "number of seconds"),
+    ("", ["--save", "no/such/folder/a.png"], "Couldn't save"),
 ])
 def test_problems_are_one_sentence(check, steps, options, problem):
     result = check(steps, *options)
     assert result.exit_code != 0
     assert problem in result.output and "Traceback" not in result.output
+
+
+def test_pictures_that_do_not_open(check, tmp_path, monkeypatch):
+    def broken(path):
+        raise SyntaxError("broken PNG file")
+    monkeypatch.setattr(Image, "open", broken)
+    assert "isn't a picture" in check("", "--image", "pyproject.toml").output
+
+
+def test_a_screen_that_cannot_be_read(check, monkeypatch):
+    def fail(*_):
+        raise OSError("screen grab failed")
+    monkeypatch.setattr(screen, "read_sample", fail)
+    result = check('{ if = "red", do = [] }')
+    assert result.exit_code == 1 and "red: screen grab failed" in result.output
+
+
+def test_unused_checks_are_mentioned_once(check):
+    assert check("").output.count('no step uses the check "red"') == 1
+
+
+@pytest.fixture
+def saved(tmp_path, check):
+    def write(name, steps):
+        (tmp_path / f"{name}.toml").write_text(
+            f'[checks]\nred = "5,1:#0000FF"\n[actions]\nsequence = [{steps}]')
+    return write
+
+
+def test_follows_saved_macros_with_their_own_checks(check, saved):
+    saved("fight", '"tap:x", { if = "red", do = "tap:a" }, { else = "skip:rest" }')
+    result = check('"do:fight", { if = "red", do = "tap:b" }')
+    assert _decisions(result) == [
+        "step 1  do:fight:", '  step 2  if "red": no', "  step 3  else -> skip:rest",
+        "  skip:rest: the steps after this don't run", 'step 2  if "red": yes -> tap:b',
+    ]
+    assert [line.split()[:3] for line in result.output.splitlines() if "fight: red" in line] == [["fight:", "red", "no"]]
+
+
+@pytest.mark.parametrize("first", [
+    '"do:panic"', '{ if = "red", do = "panic" }', '{ repeat = 2, do = ["do:panic"] }',
+    '"if_color:5,1:#FF0000:then=panic"',
+])
+def test_a_saved_macro_can_stop_everything(check, saved, first):
+    saved("panic", '"tap:a", "stop:self"')
+    decisions = _decisions(check(f'{{ if = "blue", do = [] }}, {first}, {{ if = "red", do = "tap:b" }}'))
+    assert decisions[-1].strip() == "stop:self: the steps after this don't run"
+    assert not any("tap:b" in line for line in decisions)
+
+
+def test_a_color_step_as_the_branch_of_another(check):
+    result = check('"if_color:5,1:#FF0000:then=wait_for_color:50,50:#00FF00:5:else=tap:a"')
+    assert _decisions(result) == [
+        "step 1  if_color: yes -> wait_for_color:50,50:#00FF00:5", "  step 1.1  wait_for_color: no, would wait",
+    ]
+    assert "  step 1 then  no " in result.output
 
 
 def test_nothing_is_pressed(check, monkeypatch):
@@ -157,11 +213,16 @@ def test_saved_screenshot_keeps_positions_left_of_the_main_monitor(tmp_path, pic
     assert ours
     assert shot.read_sample(-95, -49) == RED
     assert shot.read_sample(-95, -49, (2, 1)).getpixel((1, 0)) == RED
-    for outside in [(-101, 0), (0, -50), (-95, 50)]:
+    # Where there is no monitor, the screen reads as black too.
+    assert shot.read_sample(-101, 0) == shot.read_sample(-95, 50) == (0, 0, 0)
+    assert shot.read_sample(-1, 0, (2, 1)).tobytes() == b"\xff\xff\xff\0\0\0"
+
+
+def test_outside_a_picture_from_elsewhere(picture):
+    picture.whole = False
+    for outside in [(-1, 0), (0, 100), (95, 0, (6, 1))]:
         with pytest.raises(ValueError, match="outside"):
-            shot.read_sample(*outside)
-    with pytest.raises(ValueError, match="outside"):
-        shot.read_sample(-5, 0, (6, 1))
+            picture.read_sample(*outside)
 
 
 def test_save_then_image_gives_the_same_answers(check, tmp_path, monkeypatch, picture):

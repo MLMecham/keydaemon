@@ -280,7 +280,7 @@ def _shut_down(profile) -> None:
 
 @main.command()
 @click.argument("name")
-@click.option("--delay", type=click.FloatRange(min=0), default=0, metavar="SECONDS",
+@click.option("--delay", type=click.FloatRange(min=0, max=3600), default=0, metavar="SECONDS",
               help="Wait first, so you can switch to another window.")
 @click.option("--save", type=click.Path(path_type=Path), metavar="FILE.png",
               help="Also save a screenshot of every monitor, to check again later with --image.")
@@ -292,12 +292,12 @@ def check(name: str, delay: float, save: Path | None, image: Path | None) -> Non
     Nothing is pressed or clicked. Every check is shown with its answer, how long it took
     and the numbers behind it, to help you choose min= and tolerance=.
     """
-    from PIL import UnidentifiedImageError
-
     from keydaemon.loader import is_profile, load_macro
     from keydaemon.report import describe
     from keydaemon.screen import Screenshot, read_sample
 
+    if delay != delay:  # "nan" counts as a number
+        raise click.UsageError("--delay needs a number of seconds.")
     if image and (save or delay):
         raise click.UsageError("--image looks at a saved file, so --save and --delay don't go with it.")
     if save and save.suffix.lower() != ".png":
@@ -315,7 +315,7 @@ def check(name: str, delay: float, save: Path | None, image: Path | None) -> Non
     if image:
         try:
             shot, ours = Screenshot.open(image)
-        except (UnidentifiedImageError, OSError):
+        except Exception:  # Pillow has many ways to say so
             raise click.ClickException(f"{image} isn't a picture that can be opened.") from None
         if not ours:
             click.echo(
@@ -325,9 +325,12 @@ def check(name: str, delay: float, save: Path | None, image: Path | None) -> Non
             )
         read = shot.read_sample
     elif save:
-        shot = Screenshot.take()
-        with save.open("xb") as file:
-            shot.save(file)
+        try:
+            shot = Screenshot.take()
+            with save.open("xb") as file:
+                shot.save(file)
+        except OSError as e:
+            raise click.ClickException(f"Couldn't save {save}: {e.strerror or e}") from None
         click.echo(f"Saved {save}. It shows everything on your screens, so mind who you share it with.")
         read = shot.read_sample  # so that what is shown here is what the file has
     try:

@@ -113,9 +113,12 @@ class Screenshot:
 
     _CORNER = "keydaemon-corner"  # a note in the file: where its top-left corner is
 
-    def __init__(self, image: Image.Image, corner: tuple[int, int] = (0, 0)) -> None:
+    def __init__(
+        self, image: Image.Image, corner: tuple[int, int] = (0, 0), whole: bool = True
+    ) -> None:
         self.image = image
         self.corner = corner
+        self.whole = whole  # False if there may have been more screen than it shows
 
     @classmethod
     def take(cls) -> Screenshot:
@@ -138,16 +141,24 @@ class Screenshot:
         from PIL import Image
         with Image.open(path) as image:
             corner = re.fullmatch(r"(-?\d+),(-?\d+)", str(image.info.get(cls._CORNER, "")))
-            shot = cls(image.convert("RGB"), (int(corner[1]), int(corner[2])) if corner else (0, 0))
-        return shot, corner is not None
+            at = (int(corner[1]), int(corner[2])) if corner else (0, 0)
+            shot = cls(image.convert("RGB"), at, whole=corner is not None)
+        return shot, shot.whole
 
     def read_sample(
         self, x: int, y: int, size: tuple[int, int] | None = None
     ) -> tuple[int, int, int] | Image.Image:
-        """Like read_sample() for the screen. Raises ValueError outside the picture."""
+        """Like read_sample() for the screen, which is black where there is no monitor.
+
+        Outside a picture that may not show the whole screen, it raises ValueError.
+        """
         left, top = x - self.corner[0], y - self.corner[1]
         width, height = size or (1, 1)
-        if left < 0 or top < 0 or left + width > self.image.width or top + height > self.image.height:
+        outside = (
+            left < 0 or top < 0
+            or left + width > self.image.width or top + height > self.image.height
+        )
+        if outside and not self.whole:
             what = f"{x},{y}" + (f",{width}x{height}" if size else "")
             raise ValueError(f"{what} is outside the picture")
         area = self.image.crop((left, top, left + width, top + height))
