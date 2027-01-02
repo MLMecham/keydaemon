@@ -5,7 +5,20 @@ above it have negative positions.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from hextol import is_match
+from hextol.convert import hex_to_rgb
+
 from keydaemon import _windows
+
+if TYPE_CHECKING:
+    from PIL import Image
+
+__all__ = [
+    "color_matches", "get_pixel_color", "get_pixel_hex", "get_region", "hex_to_rgb",
+    "mouse_position",
+]
 
 
 def mouse_position() -> tuple[int, int]:
@@ -30,33 +43,37 @@ def get_region(x: int, y: int, width: int, height: int) -> list[tuple[int, int, 
     """Read a rectangle of the screen once, as a flat list of (r, g, b) pixels.
 
     (x, y) is the top-left corner. Pixels run left to right, then top to bottom,
-    so ``result[row * width + col]`` is screen position (x + col, y + row). One grab covers the whole rectangle, so
-    this is much cheaper than calling get_pixel_color() for each pixel.
+    so ``result[row * width + col]`` is screen position (x + col, y + row). The
+    rectangle is read in one go, so this is much cheaper than calling
+    get_pixel_color() for each pixel.
     """
-    if width <= 0 or height <= 0:
-        raise ValueError(f"Region needs a positive width and height, got {width}x{height}")
-    from PIL import ImageGrab
-    img = ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True).convert("RGB")
-    data = img.tobytes()
+    data = _region_image(x, y, width, height).tobytes()
     return list(zip(data[0::3], data[1::3], data[2::3]))
 
 
-def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
-    """Convert a hex color string like '#3A7D44' or '3A7D44' to (r, g, b)."""
-    hex_color = hex_color.lstrip("#")
-    if len(hex_color) != 6:
-        raise ValueError(f"Invalid hex color: {hex_color!r}")
-    r = int(hex_color[0:2], 16)
-    g = int(hex_color[2:4], 16)
-    b = int(hex_color[4:6], 16)
-    return (r, g, b)
+def _region_image(x: int, y: int, width: int, height: int) -> Image.Image:
+    """A rectangle of the screen as an RGB image."""
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Region needs a positive width and height, got {width}x{height}")
+    data = _windows.read_region(x, y, width, height)
+    if data is not None:
+        from PIL import Image
+        return Image.frombytes("RGB", (width, height), data, "raw", "BGRX")
+    from PIL import ImageGrab
+    return ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True).convert("RGB")
 
 
 def color_matches(x: int, y: int, hex_color: str, tolerance: int = 10) -> bool:
-    """Return True if the pixel at (x, y) is within tolerance of hex_color."""
-    target = hex_to_rgb(hex_color)
-    actual = get_pixel_color(x, y)
-    return all(abs(a - t) <= tolerance for a, t in zip(actual, target))
+    """Whether the pixel at (x, y) is close to hex_color.
+
+    Red, green and blue must each be within ``tolerance`` (0 to 255).
+    """
+    # hextol measures 0 to 100. Its default method compares overall distance instead,
+    # which is looser: it would call #F0F0F0 white.
+    return is_match(
+        get_pixel_color(x, y), hex_color, tolerance=min(tolerance, 255) / 255 * 100,
+        method="channel",
+    )
 
 
 def get_pixel_hex(x: int, y: int) -> str:

@@ -14,6 +14,7 @@ Display scaling: see real_pixels().
 """
 from __future__ import annotations
 
+import struct
 import sys
 import threading
 import time
@@ -42,7 +43,7 @@ def _api() -> Any:
         return None
     import ctypes
     from ctypes import POINTER, c_int, c_short, c_ubyte, c_void_p, c_wchar, c_wchar_p
-    from ctypes.wintypes import BOOL, DWORD, HANDLE, HDC, HWND, MSG, UINT
+    from ctypes.wintypes import BOOL, DWORD, HANDLE, HBITMAP, HDC, HWND, MSG, UINT
     from types import SimpleNamespace
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -64,6 +65,18 @@ def _api() -> Any:
         GetDC=declare(user32, "GetDC", HDC, HWND),
         ReleaseDC=declare(user32, "ReleaseDC", c_int, HWND, HDC),
         GetPixel=declare(gdi32, "GetPixel", DWORD, HDC, c_int, c_int),
+        CreateCompatibleDC=declare(gdi32, "CreateCompatibleDC", HDC, HDC),
+        CreateDIBSection=declare(
+            gdi32, "CreateDIBSection", HBITMAP,
+            HDC, c_void_p, UINT, POINTER(c_void_p), HANDLE, DWORD,
+        ),
+        SelectObject=declare(gdi32, "SelectObject", HANDLE, HDC, HANDLE),
+        BitBlt=declare(
+            gdi32, "BitBlt", BOOL, HDC, c_int, c_int, c_int, c_int, HDC, c_int, c_int, DWORD
+        ),
+        GdiFlush=declare(gdi32, "GdiFlush", BOOL),
+        DeleteObject=declare(gdi32, "DeleteObject", BOOL, HANDLE),
+        DeleteDC=declare(gdi32, "DeleteDC", BOOL, HDC),
         ctypes=ctypes,
         GetForegroundWindow=declare(user32, "GetForegroundWindow", HWND),
         GetWindowThreadProcessId=declare(
@@ -145,6 +158,46 @@ def read_pixel(x: int, y: int) -> tuple[int, int, int] | None:
     if color == 0xFFFFFFFF:  # CLR_INVALID: not on any monitor
         return None
     return color & 0xFF, color >> 8 & 0xFF, color >> 16 & 0xFF
+
+
+_SRCCOPY = 0x00CC0020
+
+
+def read_region(x: int, y: int, width: int, height: int) -> bytes | None:
+    """The pixels of a rectangle, or None if it can't be read this way.
+
+    Four bytes each (blue, green, red, unused), left to right, then top to bottom.
+    Parts that are on no monitor are black. Copies only the rectangle, where Pillow
+    copies every monitor and then cuts it out.
+    """
+    api = _api()
+    if api is None:
+        return None
+    # BITMAPINFOHEADER: 32 bits a pixel, and a negative height puts the top row first.
+    header = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+    bits = api.ctypes.c_void_p()
+    with real_pixels():
+        screen = api.GetDC(None)
+        if not screen:
+            return None
+        memory = bitmap = None
+        try:
+            memory = api.CreateCompatibleDC(screen)
+            bitmap = api.CreateDIBSection(screen, header, 0, api.ctypes.byref(bits), None, 0)
+            if not memory or not bitmap:
+                return None
+            before = api.SelectObject(memory, bitmap)
+            copied = api.BitBlt(memory, 0, 0, width, height, screen, x, y, _SRCCOPY)
+            api.GdiFlush()  # the copy may still be queued
+            data = api.ctypes.string_at(bits, width * height * 4) if copied else None
+            api.SelectObject(memory, before)
+            return data
+        finally:
+            if bitmap:
+                api.DeleteObject(bitmap)
+            if memory:
+                api.DeleteDC(memory)
+            api.ReleaseDC(None, screen)
 
 
 # ---------------------------------------------------------------------------

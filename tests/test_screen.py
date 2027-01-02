@@ -38,14 +38,29 @@ def test_color_not_matches_outside_tolerance():
         assert not color_matches(0, 0, "#3A7D44", tolerance=10)
 
 
+def test_tolerance_is_the_same_0_to_255_scale_it_always_was():
+    for tolerance in range(256):
+        for off in (tolerance, tolerance + 1):
+            if off <= 255:
+                for pixel, target in (((off, 0, 0), "#000000"), ((255, 255 - off, 255), "#FFFFFF")):
+                    with patch("keydaemon.screen.get_pixel_color", return_value=pixel):
+                        assert color_matches(0, 0, target, tolerance) is (off == tolerance)
+
+
+def test_light_gray_is_not_white():
+    with patch("keydaemon.screen.get_pixel_color", return_value=(240, 240, 240)):
+        assert not color_matches(0, 0, "#FFFFFF")
+
+
 def test_get_pixel_hex_format():
     with patch("keydaemon.screen.get_pixel_color", return_value=(255, 0, 128)):
         result = get_pixel_hex(0, 0)
     assert result == "#FF0080"
 
 
-def test_get_region_returns_pixels_in_screen_order():
+def test_get_region_returns_pixels_in_screen_order(monkeypatch):
     from PIL import Image
+    monkeypatch.setattr(_windows, "read_region", lambda *box: None)
     img = Image.new("RGBA", (3, 2))
     for py in range(2):
         for px in range(3):
@@ -54,6 +69,20 @@ def test_get_region_returns_pixels_in_screen_order():
         region = get_region(10, 20, 3, 2)
     grab.assert_called_once_with(bbox=(10, 20, 13, 22), all_screens=True)
     assert region == [(0, 0, 7), (1, 0, 7), (2, 0, 7), (0, 1, 7), (1, 1, 7), (2, 1, 7)]
+
+
+def test_get_region_turns_windows_colors_the_right_way_around(monkeypatch):
+    boxes = []
+
+    def read(*box):
+        boxes.append(box)
+        return bytes([3, 2, 1, 0, 6, 5, 4, 0])  # blue, green, red, unused
+
+    monkeypatch.setattr(_windows, "read_region", read)
+    with patch("PIL.ImageGrab.grab") as grab:
+        assert get_region(-10, 20, 2, 1) == [(1, 2, 3), (4, 5, 6)]
+    assert boxes == [(-10, 20, 2, 1)]
+    grab.assert_not_called()
 
 
 @pytest.mark.parametrize("size", [(0, 5), (5, 0), (-1, 5)])
@@ -140,3 +169,8 @@ def test_moves_are_in_real_pixels_and_leave_the_thread_as_it_was():
 @pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
 def test_reading_off_every_monitor_is_not_a_color():
     assert _windows.read_pixel(-30000, -30000) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
+def test_a_region_off_every_monitor_is_black():
+    assert _windows.read_region(-30000, -30000, 3, 2) in (None, bytes(24))

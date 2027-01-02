@@ -484,10 +484,9 @@ screen, waits, remembers earlier frames, and clicks. Checked against hextol 0.4.
 keydaemon 0.3.0.
 
 **keydaemon can build now, with hextol 0.4.0 as it is:**
-1. Use hextol for `color_matches`, with `method="channel"` and `tolerance / 255 * 100`. That gives
-   the same answers as today. hextol's own defaults don't: they call `#F0F0F0` white.
-2. Read only the box being searched. `get_region` copies every monitor first: about 220 ms for a
-   300x150 box, against 6 ms for the box alone.
+1. Done: `color_matches` uses hextol, with `method="channel"` and `tolerance / 255 * 100`. That gives
+   the same answers as before. hextol's own defaults don't: they call `#F0F0F0` white.
+2. Done: `get_region` copies only the box on Windows. A 300x150 box went from about 230 ms to 20 ms.
 3. Find a color in a box and click it. Move with `jitter=False`, or a small target can be missed.
    Keep boxes to about 800x600, because a search can't be interrupted partway.
 4. `capture` saves the color and a box for each click.

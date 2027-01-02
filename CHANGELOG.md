@@ -2,6 +2,14 @@
 
 <!--next-version-placeholder-->
 
+## Unreleased
+
+- Color matching now uses [hextol](https://github.com/MLMecham/hextol). Your macros
+  match the same colors as before.
+- `keydaemon.screen.get_region` is much faster for small areas on Windows, because
+  it no longer copies every monitor first.
+- Colors can be written in the short form, like `#3BF`.
+
 ## v0.3.0 (01/01/2027)
 
 - **Changed: positions are now real screen pixels everywhere.** If your display
