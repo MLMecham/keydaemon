@@ -107,9 +107,11 @@ A recording normally clicks whether or not the button has shown up. With `--chec
 
 If the color isn't there within 10 seconds, the macro stops and says which one it missed. It looks for the color that covers most of the area, and needs half as much of it as there was. You can change any of that in the file, or copy the part after `wait_for_color:` (without `every=0.1:10`) into [a check](#checks-and-if-steps) to use it in an `if`.
 
-This works best for buttons and icons that always look the same. Leave it off for spots that change, such as a moving game world.
+This works best for buttons and icons that always look the same. Leave it off for spots that change, such as a moving game world. Rest the mouse on each spot for a moment before clicking, so that there's time to see it. Capture tells you if there wasn't.
 
-To see afterwards what the screen looked like, add `--pictures my_folder`. It saves a screenshot of every monitor at each click, which `keydaemon check my_macro --image my_folder/click-1.png` can read.
+It only remembers the color that covers the most. For a link on a white page that's the white, which an empty page has too.
+
+To see afterwards what the screen looked like, add `--pictures my_folder`. It saves a screenshot of every monitor at each click (very fast clicks can miss theirs), which `keydaemon check my_macro --image my_folder/click-1.png` can read.
 
 !!! warning "Pictures show everything on your screens"
     They are only saved when you ask for them, and only to the folder you give. Close anything private first, and look at them before sharing them.

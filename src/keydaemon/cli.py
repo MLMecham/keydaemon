@@ -743,16 +743,22 @@ def _capture_inputs(
     from pynput.keyboard import Listener as KBListener
     from pynput.mouse import Button, Listener
 
-    from keydaemon.recorder import CHECK_TIMEOUT, ClickWatcher, Recorder, key_name
+    from keydaemon.recorder import (
+        CHECK_TIMEOUT, ClickPictures, ClickWatcher, Recorder, key_name,
+    )
 
     recorder = Recorder()
-    watcher = None
+    watcher = ClickWatcher(recorder, say=click.echo) if checks else None
+    album = ClickPictures(pictures, say=click.echo) if pictures else None
     if pictures:
-        pictures.mkdir(parents=True, exist_ok=True)
+        try:
+            pictures.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise click.ClickException(f"Can't make the folder {pictures}: {e.strerror}") from None
         click.echo("Saving a picture of all your screens at each click, so close anything private.")
-    if checks or pictures:
-        watcher = ClickWatcher(recorder, checks, pictures, say=click.echo)
-        watcher.start()
+    for helper in (watcher, album):
+        if helper is not None:
+            helper.start()
 
     if keys:
         click.echo(f"Recording clicks and keys. Press {_fmt_key(stop_key)} when done.")
@@ -762,6 +768,8 @@ def _capture_inputs(
 
     def on_click(x, y, button, pressed):
         if pressed and button == Button.left:
+            if album is not None:
+                album.clicked()
             event = recorder.click(x, y)
             if watcher is not None:
                 watcher.clicked(event)
@@ -784,8 +792,11 @@ def _capture_inputs(
     kl = KBListener(on_press=on_press, on_release=on_release)
     with Listener(on_click=on_click), kl:
         kl.join()
-    if watcher is not None:
-        watcher.finish()
+    for helper in (album, watcher):  # the album first, so it takes no more pictures
+        if helper is not None:
+            helper.finish()
+    if pictures and not album.saved and not any(pictures.iterdir()):
+        pictures.rmdir()
 
     steps = recorder.steps(pause)
     if not steps:
@@ -803,8 +814,8 @@ def _capture_inputs(
             f"Each click waits up to {CHECK_TIMEOUT} seconds for its spot to look the same, and the "
             f"macro stops if it doesn't."
         )
-    if pictures:
-        click.echo(f"Saved the pictures in {pictures}. They can show private things.")
+    if album is not None and album.saved:
+        click.echo(f"Saved {album.saved} picture(s) in {pictures}. They can show private things.")
     _say_how_to_play(name)
 
 

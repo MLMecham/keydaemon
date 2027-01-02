@@ -1,4 +1,5 @@
 """Turning recorded clicks and keys into steps, and the `capture` options."""
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -8,7 +9,7 @@ from PIL import Image
 
 from keydaemon import _windows, cli, loader, screen
 from keydaemon.actions import PressAction
-from keydaemon.recorder import ClickWatcher, Recorder, key_name, wait_for_look
+from keydaemon.recorder import ClickPictures, ClickWatcher, Recorder, key_name, wait_for_look
 
 
 def record(*events, **kwargs):
@@ -193,31 +194,33 @@ def test_slightly_different_colors_count_together():
     assert ":min=50%:" in wait_for_look(gradient, 0, 0)
 
 
-def test_noise_still_gives_a_minimum_that_can_be_loaded():
+def test_noise_has_nothing_to_wait_for():
     noise = Image.new("RGB", (11, 11))
     noise.putdata([((i * 53) % 256, (i * 97) % 256, (i * 193) % 256) for i in range(121)])
-    assert ":min=1%:" in wait_for_look(noise, 0, 0)
+    assert wait_for_look(noise, 0, 0) is None
 
 
 @pytest.fixture
 def watch(monkeypatch):
     """A watcher on a pretend screen, where what is at each place can change."""
-    state = SimpleNamespace(now=100.0, mouse=(50, 50), color="red", reads=[])
+    state = SimpleNamespace(now=100.0, mouse=(50, 50), color="red", reads=[], read_time=0.0)
 
     def read_sample(x, y, size):
         state.reads.append((x, y, *size))
-        return Image.new("RGB", size, state.color)
+        image = Image.new("RGB", size, state.color)
+        state.now += state.read_time
+        return image
     monkeypatch.setattr(screen, "mouse_position", lambda: state.mouse)
     monkeypatch.setattr(screen, "read_sample", read_sample)
     monkeypatch.setattr(_windows, "screen_bounds", lambda: (-100, 0, 200, 100))
     state.recorder = Recorder(clock=lambda: state.now)
     state.said = []
-    state.watcher = ClickWatcher(state.recorder, True, say=state.said.append)
+    state.watcher = ClickWatcher(state.recorder, say=state.said.append)
     return state
 
 
 def test_uses_what_was_there_before_the_click(watch):
-    watch.watcher._seen = watch.watcher._look()
+    watch.watcher._look()
     watch.now, watch.color = 100.1, "blue"  # the click changed it
     watch.watcher._handle(watch.recorder.click(51, 50))
     assert watch.recorder.steps() == [
@@ -225,26 +228,39 @@ def test_uses_what_was_there_before_the_click(watch):
     ]
 
 
+def test_a_look_that_ends_after_the_click_is_not_used(watch):
+    watch.watcher._look()
+    watch.now = 100.1
+    click = watch.recorder.click(50, 50)
+    watch.color, watch.read_time = "blue", 0.05
+    watch.watcher._look()
+    watch.watcher._handle(click)
+    assert "#FF0000" in watch.recorder.steps()[1]
+
+
 @pytest.mark.parametrize("now, x", [(101, 50), (100.1, 70)])
-def test_looks_again_if_that_was_long_ago_or_somewhere_else(watch, now, x):
-    watch.watcher._seen = watch.watcher._look()
+def test_says_so_if_that_was_long_ago_or_somewhere_else(watch, now, x):
+    watch.watcher._look()
     watch.now, watch.color = now, "blue"
     watch.watcher._handle(watch.recorder.click(x, 50))
-    assert "#0000FF" in watch.recorder.steps()[1]
+    assert watch.recorder.steps() == [f"move_to:{x},50", "click:left"]  # better none than a wrong one
+    assert "Couldn't see that spot" in watch.said[0]
 
 
 @pytest.mark.parametrize("at, area", [
     ((0, 0), (-5, 0, 11, 6)), ((-100, 99), (-100, 94, 6, 6)), ((99, 50), (94, 45, 6, 11)),
 ])
 def test_never_reads_past_the_edge_of_the_screen(watch, at, area):
-    watch.watcher._look(at)
+    watch.mouse = at
+    watch.watcher._look()
     assert watch.reads == [area]
 
 
 def test_double_click_waits_once(watch):
-    for when in (100, 100.2):
+    watch.watcher._look()
+    for when in (100.1, 100.3):
         watch.now = when
-        watch.watcher._handle(watch.recorder.click(10, 10))
+        watch.watcher._handle(watch.recorder.click(50, 50))
     steps = watch.recorder.steps()
     assert [s.split(":")[0] for s in steps] == ["move_to", "wait_for_color", "click"]
     assert steps[-1] == "click:left:2"
@@ -253,10 +269,63 @@ def test_double_click_waits_once(watch):
 def test_a_failed_look_keeps_the_click(watch, monkeypatch):
     monkeypatch.setattr(screen, "read_sample", MagicMock(side_effect=OSError("no screen")))
     watch.watcher.start()
-    watch.watcher.clicked(watch.recorder.click(10, 10))
+    time.sleep(0.2)
+    watch.watcher.clicked(watch.recorder.click(50, 50))
     watch.watcher.finish()
-    assert watch.recorder.steps() == ["move_to:10,10", "click:left"]
+    assert watch.recorder.steps() == ["move_to:50,50", "click:left"]
     assert "no screen" in watch.said[0]
+
+
+@pytest.fixture
+def album(tmp_path, monkeypatch):
+    said, taken = [], []
+
+    def take(cls):
+        taken.append(time.monotonic())
+        return SimpleNamespace(save=lambda file: (time.sleep(0.3), file.write(b"x")))
+    monkeypatch.setattr(screen.Screenshot, "take", classmethod(take))
+    pictures = ClickPictures(tmp_path, say=said.append)
+    pictures.start()
+    return SimpleNamespace(pictures=pictures, said=said, taken=taken, folder=tmp_path)
+
+
+def test_pictures_are_taken_right_away_even_while_saving(album):
+    clicks = []
+    for _ in range(3):
+        clicks.append(time.monotonic())
+        album.pictures.clicked()
+        time.sleep(0.05)
+    album.pictures.finish()
+    assert all(taken - clicked < 0.25 for clicked, taken in zip(clicks, album.taken))
+    assert sorted(p.name for p in album.folder.iterdir()) == ["click-1.png", "click-2.png", "click-3.png"]
+    assert album.pictures.saved == 3 and album.said == []
+
+
+def test_no_picture_is_taken_after_the_end(album):
+    for _ in range(12):
+        album.pictures.clicked()
+    time.sleep(0.05)
+    ended = time.monotonic()
+    album.pictures.finish()
+    # One may have been waiting for room when the end came.
+    assert all(taken <= ended + 0.01 for taken in album.taken)
+    assert len(album.taken) < 12
+    assert len(album.taken) + len(album.said) == 12
+
+
+def test_half_a_picture_is_removed(tmp_path, monkeypatch):
+    def save(file):
+        file.write(b"half")
+        raise OSError("disk full")
+    monkeypatch.setattr(screen.Screenshot, "take", classmethod(lambda cls: SimpleNamespace(save=save)))
+    said = []
+    pictures = ClickPictures(tmp_path, say=said.append)
+    pictures.start()
+    pictures.clicked()
+    time.sleep(0.1)
+    pictures.finish()
+    assert list(tmp_path.iterdir()) == [] and pictures.saved == 0
+    assert "disk full" in said[0]
 
 
 @pytest.fixture
@@ -264,8 +333,10 @@ def one_click(monkeypatch, tmp_path, watch):
     left = object()
 
     def mouse_listener(on_click):
-        on_click(10, 20, left, True)
-        on_click(10, 20, left, False)
+        time.sleep(0.2)  # long enough to have looked, and to take a picture afterwards
+        on_click(50, 50, left, True)
+        on_click(50, 50, left, False)
+        time.sleep(0.2)
         return MagicMock()
     monkeypatch.setattr("pynput.mouse.Button", SimpleNamespace(left=left))
     monkeypatch.setattr("pynput.mouse.Listener", mouse_listener)
@@ -300,6 +371,18 @@ def test_pictures_option(one_click, tmp_path):
     assert len(loader.load_macro("mine").actions) == 2  # no checks unless asked
     again = one_click("--pictures", str(folder), "--force")
     assert again.exit_code == 1 and "already has files" in again.output
+
+
+def test_a_folder_that_cannot_be_made(one_click, tmp_path):
+    (tmp_path / "file").write_text("x")
+    result = one_click("--pictures", str(tmp_path / "file" / "shots"))
+    assert result.exit_code == 1 and "Can't make the folder" in result.output
+
+
+def test_no_empty_folder_is_left(one_click, tmp_path, monkeypatch):
+    monkeypatch.setattr("pynput.mouse.Listener", lambda on_click: MagicMock())
+    one_click("--pictures", str(tmp_path / "shots"))
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_color_mode_has_neither(one_click):

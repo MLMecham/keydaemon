@@ -133,7 +133,7 @@ class Screenshot:
         from PIL.PngImagePlugin import PngInfo
         note = PngInfo()
         note.add_text(self._CORNER, "{},{}".format(*self.corner))
-        self.image.save(file, format="PNG", pnginfo=note)
+        self.image.save(file, format="PNG", pnginfo=note, compress_level=1)  # 1 is the fastest
 
     @classmethod
     def open(cls, path: str | Path) -> tuple[Screenshot, bool]:
