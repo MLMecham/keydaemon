@@ -12,12 +12,12 @@
 
 - Macros can decide between several things. Name what to look for under `[checks]`,
   then use the names in `if`, `else_if` and `else` steps, joined with `and`, `or` and
-  `not`. `within = 20` keeps looking for up to 20 seconds. See
+  `not`. `wait_up_to = 20` keeps looking for up to 20 seconds. See
   [Checks and if steps](https://mlmecham.github.io/keydaemon/cli/#checks-and-if-steps).
-- `{ repeat = 3, do = [...] }` repeats a few steps, and `skip:rest` skips to the next
+- `{ repeat = 3, do = [...] }` repeats a few steps, and `next:round` skips to the next
   round.
 - All of that works from Python too: `.check()`, `.if_()`, `.else_if()`, `.else_()`,
-  `.repeat_steps()` and `.skip_rest()`.
+  `.repeat_steps()` and `.next_round()`.
 - `keydaemon.load("name").save("copy")` keeps `do:` steps as they are, instead of
   copying in the other macro's steps.
 - Color matching now uses [hextol](https://github.com/MLMecham/hextol). Without a

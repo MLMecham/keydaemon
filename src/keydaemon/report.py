@@ -219,7 +219,7 @@ class _Walk:
                 more, ends = _Walk(checks, self._found, self._macros).steps(inner, indent + "  ")
                 if more:
                     lines += [f"{indent}step {place}  do:{step.name}:", *more]
-                if ends == "skip:rest":  # it only ends that macro
+                if ends == "next:round":  # it only ends that macro
                     ends = None
             elif isinstance(step, TableStep):
                 more, chosen, ends = self._table(step.table, place, indent, chosen)
@@ -241,7 +241,7 @@ class _Walk:
         if "repeat" in table:
             lines, ends = self.steps(inside, indent + "  ", f"{place}.")
             head = [f"{indent}step {place}  repeat {table['repeat']} times:"] if lines else []
-            return head + lines, None, None if ends == "skip:rest" else ends
+            return head + lines, None, None if ends == "next:round" else ends
 
         kind = next(kind for kind in ("if", "else_if", "else") if kind in table)
         if kind == "if":
@@ -253,7 +253,7 @@ class _Walk:
             condition = parse_condition(table[kind], self._checks)
             answers = {name: self._found[check].matched for name, check in self._checks.items()}
             if not condition.is_true(answers):
-                wait = f" right now, but it keeps looking for {table['within']:g} s" if "within" in table else ""
+                wait = f" right now, but it keeps looking for {table['wait_up_to']:g} s" if "wait_up_to" in table else ""
                 return [f"{label}: no{wait}"], None, None
             label += ": yes"
         lines, ends = self.steps(inside, indent + "  ", f"{place}.")
@@ -261,12 +261,12 @@ class _Walk:
 
 
 def _ender(step: Any) -> str | None:
-    """"skip:rest", "stop:self" or "stop:all" if that is what the step is."""
-    from keydaemon.actions import KillAllAction, SelfStopAction, SkipRestAction
+    """"next:round", "stop:self" or "stop:all" if that is what the step is."""
+    from keydaemon.actions import KillAllAction, SelfStopAction, NextRoundAction
 
     if isinstance(step, str):
         step = own_step(step)
-    kinds = {SkipRestAction: "skip:rest", SelfStopAction: "stop:self", KillAllAction: "stop:all"}
+    kinds = {NextRoundAction: "next:round", SelfStopAction: "stop:self", KillAllAction: "stop:all"}
     return kinds.get(type(step))
 
 
