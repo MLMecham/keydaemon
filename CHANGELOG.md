@@ -15,6 +15,21 @@
 - `if_color` can run one step without a saved macro: `then=tap:h`.
 - `wait_for_color` checks every 0.5 seconds instead of every second, and
   `every=0.2` changes that.
+- Mistakes in a macro file are shown as one sentence that says which step or
+  setting is wrong and how to write it, instead of a Python error.
+- **Changed: misspelled settings are now errors.** keydaemon used to ignore names it
+  didn't know, so a typo like `exit_kye` left a macro with no exit key. Other extra
+  names, such as `author`, only give a warning.
+- Key names, hotkeys and exit keys that can't work are caught before the macro runs.
+  Combos no longer have to start with a `< >` key: `a+b` works as a hotkey.
+- Python's `save()` refuses to write a file that couldn't be loaded back.
+- `keydaemon run` ends with exit code 1 if the macro stopped because of an error.
+- `keydaemon run --detach` reports mistakes right away instead of only in the log.
+- `keydaemon list` still works when one of the files has a mistake in it.
+- Fixed: a looping macro could build up the emergency kill combo by holding one more
+  of its keys on each pass, or by mixing left and right keys. Those macros are now
+  refused like any other.
+- Fixed: a text trigger macro that stopped on an error could leave a key held down.
 - Fixed: a `wait_for_color` timeout ran long, because time spent reading the screen
   wasn't counted.
 

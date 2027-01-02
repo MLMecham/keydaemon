@@ -9,7 +9,9 @@ from functools import partial
 from typing import TYPE_CHECKING, TypeAlias
 
 from keydaemon import _windows
+from keydaemon._keys import hotkey_string
 from keydaemon._types import GLOBAL_KILL_KEY
+from keydaemon.errors import MacroError, MissingMacroError
 
 if TYPE_CHECKING:
     from keydaemon.loader import LoadedMacro
@@ -52,14 +54,20 @@ class Profile:
         exit key stops all of them."""
         self._runners.append(runner)
         if exit_key:
-            self._macro_exits.append((_hotkey_str(exit_key), name, runner))
+            self._macro_exits.append((hotkey_string(exit_key), name, runner))
 
     def start(self) -> None:
         _check_macos_permissions()
-        for runner in self._runners:
-            runner.start()
-        _PROFILE_REGISTRY.add(self)  # first, so the kill combo can reach it
-        self._register_kill_listeners()
+        try:
+            for runner in self._runners:
+                runner.start()
+            _PROFILE_REGISTRY.add(self)  # first, so the kill combo can reach it
+            self._register_kill_listeners()
+        except BaseException as e:
+            self.stop()  # or the macros would go on with nothing to stop them
+            if isinstance(e, ValueError):  # pynput doesn't have this key on this system
+                raise MacroError(f"this computer can't listen for the key {e}") from e
+            raise
 
     def stop(self) -> None:
         for runner in self._runners:
@@ -95,7 +103,7 @@ class Profile:
             for key, targets in by_key.items()
         }
         if self._exit_key:
-            hotkeys[_hotkey_str(self._exit_key)] = on_activate_exit
+            hotkeys[hotkey_string(self._exit_key)] = on_activate_exit
         hotkeys[GLOBAL_KILL_KEY] = _kill_combo_pressed
 
         self._kill_listener = _windows.hotkey_listener(hotkeys)
@@ -111,20 +119,16 @@ class Profile:
                 self._on_macro_exit(name)
 
 
-def _hotkey_str(key: str) -> str:
-    """A key name in the form pynput's GlobalHotKeys wants: single characters
-    (e.g. "p") stay bare, special and function keys (e.g. "f6") get brackets."""
-    return f"<{key}>" if len(key) > 1 and not key.startswith("<") else key
-
-
 def build_profile(
     name: str,
     on_macro_exit: Callable[[str], None] | None = None,
     on_run: Callable[[str, str], None] | None = None,
+    on_error: Callable[[str, Exception], None] | None = None,
 ) -> tuple[Profile, list[LoadedMacro]]:
     """Load a profile TOML into a Profile that is ready to start, plus its macros.
 
     `on_run` is told a hotkey macro's name and "started", "finished" or "stopped".
+    `on_error` is told a macro's name and the error that ended it.
     Disabled macros are left out and listed in the profile's `skipped`.
     Shared by the CLI and keydaemon.load() so the two can't drift.
     """
@@ -135,13 +139,18 @@ def build_profile(
     loaded = []
     for macro_name in load_profile(name):
         if is_enabled(macro_name):
-            loaded.append(load_macro(macro_name))
+            try:
+                loaded.append(load_macro(macro_name))
+            except MissingMacroError as e:
+                raise MissingMacroError(f"{name}.toml: {e}") from None
         else:
             p.skipped.append(macro_name)
     for lm in loaded:
         runner = make_runner(lm)
         if on_run is not None and isinstance(runner, HotkeyRunner):
             runner.on_run = partial(on_run, lm.name)
+        if on_error is not None:
+            runner.on_error = partial(on_error, lm.name)
         p.add_runner(runner, name=lm.name, exit_key=lm.exit_key)
     return p, loaded
 

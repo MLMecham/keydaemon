@@ -1,5 +1,4 @@
 """The files `keydaemon new` and `keydaemon capture` write."""
-import inspect
 import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -43,7 +42,7 @@ def test_every_example_works_once_uncommented(macros, macro_type):
 
 
 def test_examples_cover_every_step_the_loader_knows():
-    known = set(re.findall(r'verb == "(\w+)"', inspect.getsource(loader._parse_action)))
+    known = {*loader._STEP_FORMS, *loader._COLOR_STEPS}
     shown = set(re.findall(r'# "(\w+):', cli.STEP_EXAMPLES))
     assert shown == known
 

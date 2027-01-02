@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import warnings
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import click
 from keydaemon import _windows
 from keydaemon._paths import macro_path, macros_dir, pid_file, pids_dir, log_file
 from keydaemon._types import GLOBAL_KILL_KEY
+from keydaemon.errors import MacroError
 
 # How `keydaemon stop` ends a detached run: it creates a stop file, the run
 # notices, releases whatever it is holding, and exits by itself. Killing the
@@ -133,7 +135,17 @@ run = [
 }
 
 
-@click.group()
+class _Commands(click.Group):
+    """Shows a mistake in a macro as one sentence instead of a Python traceback."""
+
+    def invoke(self, ctx: click.Context) -> object:
+        try:
+            return super().invoke(ctx)
+        except MacroError as e:
+            raise click.ClickException(str(e)) from None
+
+
+@click.group(cls=_Commands)
 @click.version_option(package_name="keydaemon")
 def main() -> None:
     """keydaemon - background daemon for keyboard/mouse automation."""
@@ -153,16 +165,26 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
     """
     _ensure_macro_exists(name)
     _refuse_if_disabled(name)
+    from keydaemon.loader import is_profile, load_macro
+    from keydaemon.profile import Profile, build_profile
+    from keydaemon.runner import DaemonRunner, HotkeyRunner, make_runner
+
     if detach:
+        # Load it here first: a mistake would otherwise only show up in the log.
+        build_profile(name) if is_profile(name) else load_macro(name)
         _run_detached(name)
         return
 
-    from keydaemon.loader import is_profile, load_macro
-    from keydaemon.profile import Profile, build_profile
-    from keydaemon.runner import HotkeyRunner, make_runner
-
     def say_run(macro: str, what: str) -> None:
         click.echo(f"'{macro}' {what}.")
+
+    failed: list[str] = []
+
+    def say_error(macro: str, error: Exception) -> None:
+        failed.append(macro)
+        click.echo(f"Error: '{macro}' stopped early. {error}", err=True)
+        if not isinstance(error, (TimeoutError, ValueError)):  # not something the macro did
+            traceback.print_exception(type(error), error, error.__traceback__)
 
     def asked_to_stop() -> bool:
         return stop_file is not None and stop_file.exists()
@@ -175,6 +197,7 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
             name,
             on_macro_exit=lambda macro: click.echo(f"Stopped '{macro}' (its exit key was pressed)."),
             on_run=say_run,
+            on_error=say_error,
         )
         if asked_to_stop():
             return  # stopped while still loading: don't run a single step
@@ -194,6 +217,7 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
         runner = make_runner(lm)
         if isinstance(runner, HotkeyRunner):
             runner.on_run = lambda what: say_run(name, what)
+        runner.on_error = lambda error: say_error(name, error)
         p.add_runner(runner)
         if asked_to_stop():
             return  # stopped while still loading: don't run a single step
@@ -214,6 +238,8 @@ def run(name: str, detach: bool, stop_file: Path | None) -> None:
         if running_profile and not asked_to_stop():
             click.echo(_why_profile_closed(p, name))
     _shut_down(p)
+    if failed and not running_profile and isinstance(runner, DaemonRunner):
+        sys.exit(1)
 
 
 def _why_profile_closed(profile, name: str) -> str:
@@ -266,19 +292,26 @@ def stop(name: str | None) -> None:
 @main.command(name="list")
 def list_macros() -> None:
     """List all macros in the keydaemon data directory."""
-    from keydaemon.loader import is_enabled, list_macros, is_profile, load_profile
+    from keydaemon.loader import (
+        check_file, is_enabled, is_profile, list_macros, load_profile,
+    )
     names = list_macros()
     if not names:
         click.echo(f"No macros in {macros_dir()} — only built-in presets:")
     for name in names:
         tag = ""
-        if is_profile(name):
-            members = [
-                m if macro_path(m).exists() else f"{m} (missing)" for m in load_profile(name)
-            ]
-            tag = f" [profile: {', '.join(members) or 'empty'}]"
-        if not is_enabled(name):
-            tag += " [disabled]"
+        try:
+            if is_profile(name):
+                members = [
+                    m if macro_path(m).exists() else f"{m} (missing)" for m in load_profile(name)
+                ]
+                tag = f" [profile: {', '.join(members) or 'empty'}]"
+            if not is_enabled(name):
+                tag += " [disabled]"
+            if macro_path(name).exists():
+                check_file(name)
+        except MacroError as e:
+            tag += f" [needs fixing: {e}]"
         pid = _read_pid(pid_file(name))
         if pid is not None:
             if _pid_alive(pid):
@@ -440,7 +473,7 @@ def _check_members(profile_name: str, macros: str) -> list[str]:
             problems.append(f"No macro named '{m}'.")
             missing = True
     if missing:
-        usable = [n for n in list_macros() if n != profile_name and not is_profile(n)]
+        usable = [n for n in list_macros() if n != profile_name and _is_macro(n)]
         usable += [n for n in available() if n not in usable]
         problems.append(f"Available: {', '.join(usable)}")
     if problems:
@@ -449,6 +482,15 @@ def _check_members(profile_name: str, macros: str) -> list[str]:
     for m in members:
         _ensure_macro_exists(m)  # a built-in preset becomes a file the profile can load
     return members
+
+
+def _is_macro(name: str) -> bool:
+    from keydaemon.loader import is_profile
+
+    try:
+        return not is_profile(name)
+    except MacroError:
+        return False  # its own mistakes matter when it is used, not here
 
 
 def _ensure_macro_exists(name: str) -> None:
@@ -722,6 +764,6 @@ def _set_enabled(name: str, value: bool) -> None:
     if not path.exists():
         click.echo(f"Error: macro '{name}' not found.", err=True)
         sys.exit(1)
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     path.write_text(_with_enabled(text, value), encoding="utf-8")
     click.echo(f"{'Enabled' if value else 'Disabled'} '{name}'.")

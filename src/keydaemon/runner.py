@@ -8,6 +8,7 @@ import weakref
 from collections.abc import Callable
 
 from keydaemon import _windows
+from keydaemon._keys import hotkey_string
 from keydaemon.actions import Action
 from keydaemon.scheduler import run_scheduled
 
@@ -56,6 +57,9 @@ class Runner:
         self._children: list[Runner] = []
         self._stopped: bool = False
         self._lock = threading.Lock()
+        # Told about an error that ended a run, on the macro's own thread. Without it,
+        # Python prints the error with its traceback.
+        self.on_error: Callable[[Exception], None] | None = None
         _ALL_RUNNERS.add(self)
 
     def add_child(self, child: Runner) -> None:
@@ -200,6 +204,11 @@ class DaemonRunner(Runner):
                 )
                 if not self._stop_event.is_set():
                     outcome = "finished"
+            except Exception as e:
+                self.stop()  # let go of everything before anything slow, such as printing
+                if self.on_error is None:
+                    raise
+                self.on_error(e)
             finally:
                 # However the loop ended (finite run done, stop:self/stop:all,
                 # crash), tear down properly: cascade to children and release
@@ -282,6 +291,7 @@ class HotkeyRunner(Runner):
             jitter=self._jitter,
         )
         child.on_run = self.on_run
+        child.on_error = self.on_error
         return child
 
     def _on_activate(self) -> None:
@@ -305,11 +315,7 @@ class HotkeyRunner(Runner):
                 self._child.start()
 
     def start(self) -> None:
-        # GlobalHotKeys wants <f6>/<shift> for special keys but bare chars for letters.
-        key_str = self._hotkey
-        if len(key_str) > 1 and not key_str.startswith("<"):
-            key_str = f"<{key_str}>"
-        self._listener = _windows.hotkey_listener({key_str: self._on_activate})
+        self._listener = _windows.hotkey_listener({hotkey_string(self._hotkey): self._on_activate})
         self._listener.start()  # type: ignore[union-attr]
 
     def _stop_self(self) -> None:
@@ -464,6 +470,11 @@ class ExpandRunner(Runner):
         except _SelfStop:
             # stop:self / stop:all inside an expansion sequence stops this runner.
             self.stop()
+        except Exception as e:
+            _release_all_inputs(ctrl)  # the steps that would have let go never ran
+            if self.on_error is None:
+                raise
+            self.on_error(e)
         finally:
             if self._stop_event.is_set():
                 _release_all_inputs(ctrl)  # a press may have landed after the stop

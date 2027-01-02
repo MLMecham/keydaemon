@@ -15,9 +15,10 @@ except PackageNotFoundError:
     __version__ = "0.0.0"
 
 from keydaemon.builder import MacroBuilder
+from keydaemon.errors import MacroError
 from keydaemon.profile import stop_all
 
-__all__ = ["macro", "preset", "load", "stop_all", "__version__", "MacroBuilder"]
+__all__ = ["macro", "preset", "load", "stop_all", "__version__", "MacroBuilder", "MacroError"]
 
 
 def macro() -> MacroBuilder:
