@@ -95,6 +95,25 @@ Your pauses are recorded too, so menus and slow programs get time to keep up. Pa
 
 Only left clicks are recorded, and not drags, scrolling or other mouse movement.
 
+#### Waiting until something is there
+
+A recording normally clicks whether or not the button has shown up. With `--checks`, it also remembers the color around each click, and waits for it on playback:
+
+```
+"move_to:640,512",
+"wait_for_color:635,507,11x11:#3B82F6:min=41%:every=0.1:10",
+"click:left",
+```
+
+If the color isn't there within 10 seconds, the macro stops and says which one it missed. It looks for the color that covers most of the area, and needs half as much of it as there was. You can change any of that in the file, or copy the part after `wait_for_color:` (without `every=0.1:10`) into [a check](#checks-and-if-steps) to use it in an `if`.
+
+This works best for buttons and icons that always look the same. Leave it off for spots that change, such as a moving game world.
+
+To see afterwards what the screen looked like, add `--pictures my_folder`. It saves a screenshot of every monitor at each click, which `keydaemon check my_macro --image my_folder/click-1.png` can read.
+
+!!! warning "Pictures show everything on your screens"
+    They are only saved when you ask for them, and only to the folder you give. Close anything private first, and look at them before sharing them.
+
 If a macro with that name exists, capture refuses. Made a mistake? Run it again with `--force` to record over it.
 
 To play a recording, run `keydaemon run my_macro`. That only gets it ready: it plays once each time you press ++f6++, and the terminal says when it starts and finishes. To repeat until you press ++f6++ again, set `repeat = -1`.

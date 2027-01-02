@@ -4,10 +4,11 @@ from unittest.mock import MagicMock
 
 import pytest
 from click.testing import CliRunner
+from PIL import Image
 
-from keydaemon import cli, loader
+from keydaemon import _windows, cli, loader, screen
 from keydaemon.actions import PressAction
-from keydaemon.recorder import Recorder, key_name
+from keydaemon.recorder import ClickWatcher, Recorder, key_name, wait_for_look
 
 
 def record(*events, **kwargs):
@@ -162,3 +163,145 @@ def test_capture_asks_for_a_missing_name(capture, monkeypatch, tmp_path):
     assert "Name for this macro" in result.output
     assert "keydaemon run mine, then press F6" in result.output
     assert len(loader.load_macro("mine").actions) == 1
+
+
+# ---------------------------------------------------------------------------
+# --checks and --pictures
+# ---------------------------------------------------------------------------
+
+def _button(color="#3B82F6", text="white"):
+    """11x11 pixels of a button, with some text on it."""
+    image = Image.new("RGB", (11, 11), color)
+    image.paste(text, (3, 3, 8, 8))
+    return image
+
+
+def test_waits_for_the_color_that_covers_most(tmp_path, monkeypatch):
+    step = wait_for_look(_button(), 635, 507)
+    assert step == "wait_for_color:635,507,11x11:#3B82F6:min=39%:every=0.1:10"  # 96 of 121 pixels
+    monkeypatch.setattr(loader, "macro_path", lambda name: tmp_path / f"{name}.toml")
+    (tmp_path / "main.toml").write_text(f'[actions]\nsequence = ["{step}"]')
+    (action,) = loader.load_macro("main").actions
+    for image, expected in [(_button(), True), (_button(text="#3B82F6"), True), (_button("#1D417B"), False)]:
+        assert screen.sample_matches(image, action.hex_color, None, action.min_percent) is expected
+
+
+def test_slightly_different_colors_count_together():
+    gradient = Image.new("RGB", (11, 11))
+    for x in range(11):
+        gradient.paste((100 + x, 50, 50), (x, 0, x + 1, 11))
+    assert ":min=50%:" in wait_for_look(gradient, 0, 0)
+
+
+def test_noise_still_gives_a_minimum_that_can_be_loaded():
+    noise = Image.new("RGB", (11, 11))
+    noise.putdata([((i * 53) % 256, (i * 97) % 256, (i * 193) % 256) for i in range(121)])
+    assert ":min=1%:" in wait_for_look(noise, 0, 0)
+
+
+@pytest.fixture
+def watch(monkeypatch):
+    """A watcher on a pretend screen, where what is at each place can change."""
+    state = SimpleNamespace(now=100.0, mouse=(50, 50), color="red", reads=[])
+
+    def read_sample(x, y, size):
+        state.reads.append((x, y, *size))
+        return Image.new("RGB", size, state.color)
+    monkeypatch.setattr(screen, "mouse_position", lambda: state.mouse)
+    monkeypatch.setattr(screen, "read_sample", read_sample)
+    monkeypatch.setattr(_windows, "screen_bounds", lambda: (-100, 0, 200, 100))
+    state.recorder = Recorder(clock=lambda: state.now)
+    state.said = []
+    state.watcher = ClickWatcher(state.recorder, True, say=state.said.append)
+    return state
+
+
+def test_uses_what_was_there_before_the_click(watch):
+    watch.watcher._seen = watch.watcher._look()
+    watch.now, watch.color = 100.1, "blue"  # the click changed it
+    watch.watcher._handle(watch.recorder.click(51, 50))
+    assert watch.recorder.steps() == [
+        "move_to:51,50", "wait_for_color:45,45,11x11:#FF0000:min=50%:every=0.1:10", "click:left",
+    ]
+
+
+@pytest.mark.parametrize("now, x", [(101, 50), (100.1, 70)])
+def test_looks_again_if_that_was_long_ago_or_somewhere_else(watch, now, x):
+    watch.watcher._seen = watch.watcher._look()
+    watch.now, watch.color = now, "blue"
+    watch.watcher._handle(watch.recorder.click(x, 50))
+    assert "#0000FF" in watch.recorder.steps()[1]
+
+
+@pytest.mark.parametrize("at, area", [
+    ((0, 0), (-5, 0, 11, 6)), ((-100, 99), (-100, 94, 6, 6)), ((99, 50), (94, 45, 6, 11)),
+])
+def test_never_reads_past_the_edge_of_the_screen(watch, at, area):
+    watch.watcher._look(at)
+    assert watch.reads == [area]
+
+
+def test_double_click_waits_once(watch):
+    for when in (100, 100.2):
+        watch.now = when
+        watch.watcher._handle(watch.recorder.click(10, 10))
+    steps = watch.recorder.steps()
+    assert [s.split(":")[0] for s in steps] == ["move_to", "wait_for_color", "click"]
+    assert steps[-1] == "click:left:2"
+
+
+def test_a_failed_look_keeps_the_click(watch, monkeypatch):
+    monkeypatch.setattr(screen, "read_sample", MagicMock(side_effect=OSError("no screen")))
+    watch.watcher.start()
+    watch.watcher.clicked(watch.recorder.click(10, 10))
+    watch.watcher.finish()
+    assert watch.recorder.steps() == ["move_to:10,10", "click:left"]
+    assert "no screen" in watch.said[0]
+
+
+@pytest.fixture
+def one_click(monkeypatch, tmp_path, watch):
+    left = object()
+
+    def mouse_listener(on_click):
+        on_click(10, 20, left, True)
+        on_click(10, 20, left, False)
+        return MagicMock()
+    monkeypatch.setattr("pynput.mouse.Button", SimpleNamespace(left=left))
+    monkeypatch.setattr("pynput.mouse.Listener", mouse_listener)
+    for module in (cli, loader):
+        monkeypatch.setattr(module, "macro_path", lambda name: tmp_path / f"{name}.toml")
+    shot = screen.Screenshot(Image.new("RGB", (200, 100)), (-100, 0))
+    monkeypatch.setattr(screen.Screenshot, "take", classmethod(lambda cls: shot))
+    return lambda *options: CliRunner().invoke(cli.main, ["capture", "mine", *options])
+
+
+def test_checks_option(one_click):
+    result = one_click("--checks")
+    assert result.exit_code == 0, result.output
+    assert "waits up to 10 seconds" in result.output
+    assert len(loader.load_macro("mine").actions) == 3
+
+
+def test_neither_happens_unless_asked(one_click, watch, tmp_path):
+    one_click()
+    assert len(loader.load_macro("mine").actions) == 2
+    assert watch.reads == []
+    assert [p.name for p in tmp_path.iterdir()] == ["mine.toml"]
+
+
+def test_pictures_option(one_click, tmp_path):
+    folder = tmp_path / "new" / "shots"
+    result = one_click("--pictures", str(folder))
+    assert result.exit_code == 0, result.output
+    assert "close anything private" in result.output
+    shot, ours = screen.Screenshot.open(folder / "click-1.png")
+    assert ours and shot.corner == (-100, 0)
+    assert len(loader.load_macro("mine").actions) == 2  # no checks unless asked
+    again = one_click("--pictures", str(folder), "--force")
+    assert again.exit_code == 1 and "already has files" in again.output
+
+
+def test_color_mode_has_neither(one_click):
+    assert one_click("--color", "--checks").exit_code == 2
+    assert one_click("--color", "--pictures", "x").exit_code == 2

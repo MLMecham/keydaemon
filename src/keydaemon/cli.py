@@ -446,13 +446,21 @@ def new(
               help="Key that ends the recording (default: esc, or f10 with --keys).")
 @click.option("--pause", type=click.FloatRange(min=0), default=None, metavar="SECONDS",
               help="Wait this long between inputs instead of as long as you did. 0 for no wait.")
+@click.option("--checks", is_flag=True,
+              help="On playback, wait for each spot to look the same before clicking it.")
+@click.option("--pictures", type=click.Path(file_okay=False, path_type=Path), metavar="FOLDER",
+              help="Save a screenshot of every monitor at each click, for keydaemon check --image.")
 def capture(
     name: str | None, color_mode: bool, force: bool, keys: bool, stop_key: str | None,
-    pause: float | None,
+    pause: float | None, checks: bool, pictures: Path | None,
 ) -> None:
     """Record mouse clicks, key presses or pixel colors into a macro file."""
-    if color_mode and (keys or stop_key is not None or pause is not None):
-        raise click.UsageError("--color can't be used with --keys, --stop-key or --pause.")
+    if color_mode and (keys or stop_key is not None or pause is not None or checks or pictures):
+        raise click.UsageError(
+            "--color can't be used with --keys, --stop-key, --pause, --checks or --pictures."
+        )
+    if pictures and pictures.exists() and any(pictures.iterdir()):
+        raise click.ClickException(f"{pictures} already has files in it. Pick a new folder.")
     if name is None:
         name = click.prompt("Name for this macro").strip()
     path = macro_path(name)
@@ -467,7 +475,7 @@ def capture(
     stop_key = (stop_key or ("f10" if keys else "esc")).lower()
     if len(stop_key) > 1 and not hasattr(Key, stop_key):
         raise click.UsageError(f"Unknown key for --stop-key: '{stop_key}'. Try one like f12.")
-    _capture_inputs(name, keys, stop_key, pause)
+    _capture_inputs(name, keys, stop_key, pause, checks, pictures)
 
 
 @main.command()
@@ -728,13 +736,23 @@ def _say_how_to_play(name: str) -> None:
     click.echo(f"To play it: keydaemon run {name}, then press F6.")
 
 
-def _capture_inputs(name: str, keys: bool, stop_key: str, pause: float | None) -> None:
+def _capture_inputs(
+    name: str, keys: bool, stop_key: str, pause: float | None, checks: bool = False,
+    pictures: Path | None = None,
+) -> None:
     from pynput.keyboard import Listener as KBListener
     from pynput.mouse import Button, Listener
 
-    from keydaemon.recorder import Recorder, key_name
+    from keydaemon.recorder import CHECK_TIMEOUT, ClickWatcher, Recorder, key_name
 
     recorder = Recorder()
+    watcher = None
+    if pictures:
+        pictures.mkdir(parents=True, exist_ok=True)
+        click.echo("Saving a picture of all your screens at each click, so close anything private.")
+    if checks or pictures:
+        watcher = ClickWatcher(recorder, checks, pictures, say=click.echo)
+        watcher.start()
 
     if keys:
         click.echo(f"Recording clicks and keys. Press {_fmt_key(stop_key)} when done.")
@@ -744,7 +762,9 @@ def _capture_inputs(name: str, keys: bool, stop_key: str, pause: float | None) -
 
     def on_click(x, y, button, pressed):
         if pressed and button == Button.left:
-            recorder.click(x, y)
+            event = recorder.click(x, y)
+            if watcher is not None:
+                watcher.clicked(event)
             click.echo(f"  Recorded: click at ({x}, {y})")
 
     def on_press(key):
@@ -764,6 +784,8 @@ def _capture_inputs(name: str, keys: bool, stop_key: str, pause: float | None) -
     kl = KBListener(on_press=on_press, on_release=on_release)
     with Listener(on_click=on_click), kl:
         kl.join()
+    if watcher is not None:
+        watcher.finish()
 
     steps = recorder.steps(pause)
     if not steps:
@@ -776,6 +798,13 @@ def _capture_inputs(name: str, keys: bool, stop_key: str, pause: float | None) -
     if keys:
         what += f" and {recorder.keys} key press(es)"
     click.echo(f"Saved {what} to {path}")
+    if checks:
+        click.echo(
+            f"Each click waits up to {CHECK_TIMEOUT} seconds for its spot to look the same, and the "
+            f"macro stops if it doesn't."
+        )
+    if pictures:
+        click.echo(f"Saved the pictures in {pictures}. They can show private things.")
     _say_how_to_play(name)
 
 
