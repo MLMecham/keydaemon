@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- `keydaemon capture --checks` remembers the color around each click, and waits for it
+  on playback before clicking. `--pictures <folder>` also saves a screenshot at each
+  click. Both are off unless you ask for them.
 - `keydaemon check <name>` shows what a macro sees on the screen and what it would do,
   without pressing anything: each check's answer, the numbers behind it, and how long it
   took. It can also save a screenshot and look at it again later.

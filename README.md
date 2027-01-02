@@ -195,6 +195,7 @@ keydaemon new my_macro --type manual  # scaffold a hotkey macro (loop/expand/man
 keydaemon new my_session --macros a,b  # profile that runs several macros together
 keydaemon capture my_macro          # click-to-record mouse positions
 keydaemon capture my_macro --keys   # record key presses too (F10 when done)
+keydaemon capture my_macro --checks # on playback, wait for each spot to look the same
 keydaemon capture my_macro --color  # hover + F9 to record pixel colors
 keydaemon capture my_macro --force  # record again over an existing macro
 keydaemon disable my_macro          # keep a macro, but don't let it start (undo: enable)
