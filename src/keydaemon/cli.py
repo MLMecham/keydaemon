@@ -279,6 +279,65 @@ def _shut_down(profile) -> None:
 
 
 @main.command()
+@click.argument("name")
+@click.option("--delay", type=click.FloatRange(min=0), default=0, metavar="SECONDS",
+              help="Wait first, so you can switch to another window.")
+@click.option("--save", type=click.Path(path_type=Path), metavar="FILE.png",
+              help="Also save a screenshot of every monitor, to check again later with --image.")
+@click.option("--image", type=click.Path(exists=True, dir_okay=False, path_type=Path), metavar="FILE",
+              help="Look at a saved screenshot instead of the screen.")
+def check(name: str, delay: float, save: Path | None, image: Path | None) -> None:
+    """Show what a macro sees on the screen right now, and what it would do.
+
+    Nothing is pressed or clicked. Every check is shown with its answer, how long it took
+    and the numbers behind it, to help you choose min= and tolerance=.
+    """
+    from PIL import UnidentifiedImageError
+
+    from keydaemon.loader import is_profile, load_macro
+    from keydaemon.report import describe
+    from keydaemon.screen import Screenshot, read_sample
+
+    if image and (save or delay):
+        raise click.UsageError("--image looks at a saved file, so --save and --delay don't go with it.")
+    if save and save.suffix.lower() != ".png":
+        raise click.UsageError("--save needs a file name ending in .png, which keeps colors exact.")
+    if save and save.exists():
+        raise click.ClickException(f"{save} already exists.")
+    if is_profile(name):
+        raise click.ClickException(f"'{name}' is a profile. Check one of its macros instead.")
+    load_macro(name)  # before waiting, in case there is a mistake in it
+    if delay:
+        click.echo(f"Looking in {delay:g} seconds...")
+        time.sleep(delay)
+
+    read = read_sample
+    if image:
+        try:
+            shot, ours = Screenshot.open(image)
+        except (UnidentifiedImageError, OSError):
+            raise click.ClickException(f"{image} isn't a picture that can be opened.") from None
+        if not ours:
+            click.echo(
+                "Warning: keydaemon didn't take this screenshot, so positions are counted from its "
+                "top-left corner. They're off if a monitor is left of or above your main one.",
+                err=True,
+            )
+        read = shot.read_sample
+    elif save:
+        shot = Screenshot.take()
+        with save.open("xb") as file:
+            shot.save(file)
+        click.echo(f"Saved {save}. It shows everything on your screens, so mind who you share it with.")
+        read = shot.read_sample  # so that what is shown here is what the file has
+    try:
+        for line in describe(name, read, from_file=bool(image or save)):
+            click.echo(line)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+
+
+@main.command()
 @click.argument("name", required=False)
 def stop(name: str | None) -> None:
     """Stop a detached macro/profile by name, or all of them if no name given."""

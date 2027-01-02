@@ -679,18 +679,23 @@ def load_references(name: str) -> tuple[list[Action], dict[str, Check]]:
     """A macro's steps and checks for a MacroBuilder, with the macros it runs left as names."""
     path = macro_path(name)
     data = _read_toml(path)
-    steps: list[Action] = []
-    for raw in data.get("actions", {}).get("sequence", []):
-        verb = raw.partition(":")[0].strip().lower() if isinstance(raw, str) else ""
-        if isinstance(raw, dict):
-            steps.append(TableStep(raw))
-        elif verb == "do":
-            steps.append(DoAction(_step_args(raw)[0].strip()))
-        elif verb == "if_color":
-            steps.append(_parse_if_color(raw, raw.split(":", 3)))
-        else:
-            steps.extend(_parse_action(raw, _Source(path)))
+    steps = [own_step(raw) for raw in data.get("actions", {}).get("sequence", [])]
     return steps, _read_checks(data, f"{path.name}: ")
+
+
+def own_step(raw: Any) -> Action:
+    """One step without looking inside it or reading the macros it runs."""
+    if isinstance(raw, dict):
+        return TableStep(raw)
+    if not isinstance(raw, str):
+        return raw
+    verb = raw.partition(":")[0].strip().lower()
+    if verb == "do":
+        return DoAction(_step_args(raw)[0].strip())
+    if verb == "if_color":
+        return _parse_if_color(raw, raw.split(":", 3))
+    (action,) = _parse_action(raw, _Source())
+    return action
 
 
 def load_profile(name: str) -> list[str]:

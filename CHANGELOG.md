@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## Unreleased
+
+- `keydaemon check <name>` shows what a macro sees on the screen and what it would do,
+  without pressing anything: each check's answer, the numbers behind it, and how long it
+  took. It can also save a screenshot and look at it again later.
+
 ## v0.4.0 (01/01/2027)
 
 - Macros can decide between several things. Name what to look for under `[checks]`,
