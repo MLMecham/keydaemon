@@ -13,6 +13,7 @@ dependencies = [
     "pynput>=1.7.6",
     "click>=8.0",
     "Pillow>=10.0",
+    "hextol>=0.4,<0.5",
     "platformdirs>=4.0",
     "tomli>=2.0; python_version < '3.11'",
 ]
