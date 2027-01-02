@@ -16,7 +16,7 @@ from keydaemon.actions import (
     ReleaseAction,
     ScrollAction,
     SelfStopAction,
-    SkipRestAction,
+    NextRoundAction,
     TableStep,
     TapAction,
     TypeAction,
@@ -302,7 +302,7 @@ class MacroBuilder:
         condition: str,
         do: str | list | MacroBuilder,
         *,
-        within: float | None = None,
+        wait_up_to: float | None = None,
         check_every: float | None = None,
     ) -> MacroBuilder:
         """Run `do` if `condition` is true, such as "bag_full and not in_menu".
@@ -312,21 +312,21 @@ class MacroBuilder:
         a list of steps, or another builder such as ``keydaemon.macro().tap("h")``, whose
         steps and checks are used.
 
-        `within` keeps looking for up to that many seconds, every half second unless
+        `wait_up_to` keeps looking for up to that many seconds, every half second unless
         `check_every` says otherwise. Running out of time is the same as not being true.
         """
-        return self._add_if("if", condition, do, within, check_every)
+        return self._add_if("if", condition, do, wait_up_to, check_every)
 
     def else_if(
         self,
         condition: str,
         do: str | list | MacroBuilder,
         *,
-        within: float | None = None,
+        wait_up_to: float | None = None,
         check_every: float | None = None,
     ) -> MacroBuilder:
         """Right after if_() or else_if(): run `do` if none before it ran and this is true."""
-        return self._add_if("else_if", condition, do, within, check_every)
+        return self._add_if("else_if", condition, do, wait_up_to, check_every)
 
     def else_(self, do: str | list | MacroBuilder) -> MacroBuilder:
         """Right after if_() or else_if(): run `do` if none of them ran."""
@@ -335,10 +335,10 @@ class MacroBuilder:
 
     def _add_if(
         self, kind: str, condition: str, do: str | list | MacroBuilder,
-        within: float | None, check_every: float | None,
+        wait_up_to: float | None, check_every: float | None,
     ) -> MacroBuilder:
         table = {
-            kind: condition, "within": within, "check_every": check_every, "do": self._steps(do),
+            kind: condition, "wait_up_to": wait_up_to, "check_every": check_every, "do": self._steps(do),
         }
         self._actions.append(TableStep({k: v for k, v in table.items() if v is not None}))
         return self
@@ -377,9 +377,9 @@ class MacroBuilder:
         self._actions.append(TableStep({"repeat": times, "do": self._steps(do)}))
         return self
 
-    def skip_rest(self) -> MacroBuilder:
+    def next_round(self) -> MacroBuilder:
         """Skip to the next round of the nearest repeat_steps(), or of the macro."""
-        self._actions.append(SkipRestAction())
+        self._actions.append(NextRoundAction())
         return self
 
     def do(self, name: str) -> MacroBuilder:

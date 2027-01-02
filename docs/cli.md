@@ -195,7 +195,7 @@ sequence = [
 | `if_color:100,900,300x50:#C0392B:min=30%:else=heal` | Check an area instead (see below) |
 | `stop:self` / `stop:all` | The macro stops itself / everything ([safety](safety.md)) |
 | `do:other_macro` | Inline another macro's sequence (flattened at load, cycles rejected) |
-| `skip:rest` | Skip to the next round of the nearest `repeat`, or of the macro |
+| `next:round` | Skip to the next round of the nearest `repeat`, or of the macro |
 | `{ if = "in_menu", do = "tap:esc" }` | Run something only if a check is true (see below) |
 | `{ repeat = 3, do = ["tap:e", "wait:0.5"] }` | Repeat some steps |
 
@@ -212,11 +212,11 @@ bite      = "900,500,60x60:#C0392B:min=5%"
 
 [actions]
 sequence = [
-    { if = "in_menu", do = ["tap:esc", "skip:rest"] },
+    { if = "in_menu", do = ["tap:esc", "next:round"] },
     { if = "not health_ok", do = ["tap:1", "wait:1"] },
     { else_if = "enemy", do = "attack" },
     { else = "tap:w" },
-    { if = "bite", within = 20, do = "reel" },
+    { if = "bite", wait_up_to = 20, do = "reel" },
 ]
 ```
 
@@ -224,15 +224,15 @@ sequence = [
 - **`if`, `else_if` and `else`** go right after each other. Only the first one that's true runs, then the macro carries on with the next step.
 - **`do`** is one step (`"tap:w"`), the name of a saved macro (`"attack"`), or a list of steps. A list can have more ifs in it. Inside a list, a saved macro is written `"do:attack"`.
 - **`and`, `or` and `not`** join checks: `{ if = "enemy and not in_menu", do = "attack" }`. If you use both `and` and `or`, add parentheses: `"enemy and (health_ok or in_menu)"`.
-- **`within = 20`** keeps looking for up to 20 seconds. If it still isn't true by then, that counts as no, and any `else` runs. It looks every 0.5 seconds, or as often as you say with `check_every = 0.1`.
-- **`skip:rest`** skips to the next round. Inside a `repeat` that's the next round of the repeat, and otherwise of the whole macro. The skipped round still counts, and the macro still waits for `every`. Keys that the skipped steps would have let go of stay held.
+- **`wait_up_to = 20`** keeps looking for up to 20 seconds. If it still isn't true by then, that counts as no, and any `else` runs. It looks every 0.5 seconds, or as often as you say with `check_every = 0.1`.
+- **`next:round`** skips to the next round. Inside a `repeat` that's the next round of the repeat, and otherwise of the whole macro. The skipped round still counts, and the macro still waits for `every`. Keys that the skipped steps would have let go of stay held.
 
 Each step in `{ }` has to be on one line, except that a list in `[ ]` can go over several lines.
 
 !!! tip "Not seeing something isn't the same as seeing the opposite"
     `not health_ok` is also true when the health bar isn't on the screen at all, such as on a loading screen. Add a check that the game is showing: `"playing and not health_ok"`.
 
-If a macro runs another one, each uses the checks in its own file. `skip:rest` only ends the macro it's written in, but `stop:self` stops the whole thing.
+If a macro runs another one, each uses the checks in its own file. `next:round` only ends the macro it's written in, but `stop:self` stops the whole thing.
 
 ### Matching colors
 

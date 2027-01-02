@@ -47,7 +47,7 @@ STEP_EXAMPLES = """\
     # "if_color:500,300:#3A7D44:then=heal:else=tap:a",  # check a color, then run a macro or one step
     # "if_color:100,900,300x50:#C0392B:min=30%:else=heal",  # the same for an area: is 30% this color?
     # "do:other_macro",                 # run another macro's steps
-    # "skip:rest",                      # skip to the next round
+    # "next:round",                     # skip to the next round
     # "stop:self",                      # stop this macro
     # "stop:all",                       # stop everything
     # There are also if, else and repeat steps:

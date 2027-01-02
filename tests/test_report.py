@@ -99,17 +99,17 @@ def test_shows_every_check_once(check):
     ('"tap:a", { if = "red", do = [{ if = "blue", do = "tap:b" }, "tap:c"] }', [
         'step 2  if "red": yes -> if ..., tap:c', '  step 2.1  if "blue": no',
     ]),
-    ('{ if = "red", do = "skip:rest" }, { if = "blue", do = "tap:b" }', [
-        'step 1  if "red": yes -> skip:rest', "skip:rest: the steps after this don't run",
+    ('{ if = "red", do = "next:round" }, { if = "blue", do = "tap:b" }', [
+        'step 1  if "red": yes -> next:round', "next:round: the steps after this don't run",
     ]),
-    ('{ repeat = 2, do = [{ if = "red", do = "skip:rest" }, { if = "blue", do = [] }] }, { if = "blue", do = [] }', [
-        "step 1  repeat 2 times:", '  step 1.1  if "red": yes -> skip:rest', "  skip:rest: the steps after this don't run",
+    ('{ repeat = 2, do = [{ if = "red", do = "next:round" }, { if = "blue", do = [] }] }, { if = "blue", do = [] }', [
+        "step 1  repeat 2 times:", '  step 1.1  if "red": yes -> next:round', "  next:round: the steps after this don't run",
         'step 2  if "blue": no',
     ]),
     ('{ repeat = 2, do = [{ if = "red", do = "stop:self" }] }, { if = "blue", do = [] }', [
         "step 1  repeat 2 times:", '  step 1.1  if "red": yes -> stop:self', "  stop:self: the steps after this don't run",
     ]),
-    ('{ if = "blue", within = 20, do = "tap:b" }', ['step 1  if "blue": no right now, but it keeps looking for 20 s']),
+    ('{ if = "blue", wait_up_to = 20, do = "tap:b" }', ['step 1  if "blue": no right now, but it keeps looking for 20 s']),
     ('"wait_for_color:5,1:#0000FF", "if_color:5,1:#0000FF:then=heal"', [
         "step 1  wait_for_color: no, would wait", "step 2  if_color: no -> nothing",
     ]),
@@ -167,11 +167,11 @@ def saved(tmp_path, check):
 
 
 def test_follows_saved_macros_with_their_own_checks(check, saved):
-    saved("fight", '"tap:x", { if = "red", do = "tap:a" }, { else = "skip:rest" }')
+    saved("fight", '"tap:x", { if = "red", do = "tap:a" }, { else = "next:round" }')
     result = check('"do:fight", { if = "red", do = "tap:b" }')
     assert _decisions(result) == [
-        "step 1  do:fight:", '  step 2  if "red": no', "  step 3  else -> skip:rest",
-        "  skip:rest: the steps after this don't run", 'step 2  if "red": yes -> tap:b',
+        "step 1  do:fight:", '  step 2  if "red": no', "  step 3  else -> next:round",
+        "  next:round: the steps after this don't run", 'step 2  if "red": yes -> tap:b',
     ]
     assert [line.split()[:3] for line in result.output.splitlines() if "fight: red" in line] == [["fight:", "red", "no"]]
 

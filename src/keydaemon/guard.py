@@ -26,7 +26,7 @@ from keydaemon.actions import (
     ReleaseAction,
     RepeatAction,
     SelfStopAction,
-    SkipRestAction,
+    NextRoundAction,
     TapAction,
 )
 from keydaemon.errors import MacroError
@@ -113,7 +113,7 @@ _States = set[frozenset[str]]  # every set of combo keys that could be held at s
 
 def _walk(actions: Iterable[Action], states: _States, name: str) -> tuple[_States, _States]:
     """Follow every path through `actions`, returning the possible held-key sets at the
-    end, and those of the paths that left early through skip:rest.
+    end, and those of the paths that left early through next:round.
 
     Only the combo's own keys are tracked, so branching can't blow up: there are
     at most 256 distinct states (left and right keys count separately) however many
@@ -143,7 +143,7 @@ def _walk(actions: Iterable[Action], states: _States, name: str) -> tuple[_State
                 states = pressed
         elif isinstance(action, ReleaseAction):
             states = {held - {_physical_key(action.key)} for held in states}
-        elif isinstance(action, SkipRestAction):
+        elif isinstance(action, NextRoundAction):
             return set(), skipped | states
         elif isinstance(action, (SelfStopAction, KillAllAction)):
             return set(), skipped
