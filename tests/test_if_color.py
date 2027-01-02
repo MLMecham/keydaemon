@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from keydaemon import export, loader
-from keydaemon.actions import IfColorAction, KillAllAction, TapAction, _SelfStop
+from keydaemon.actions import IfColorAction, KillAllAction, TapAction, TypeAction, _SelfStop
 from keydaemon.builder import MacroBuilder
 from keydaemon.guard import KillKeyError, ensure_kill_key_unreachable
 from keydaemon.scheduler import run_scheduled
@@ -59,6 +59,22 @@ def test_missing_side_does_nothing(macros, branch, matches):
     "if_color:1,2:#FF0000:then=heal:then=heal",
     "if_color:1,2:#FF0000:otherwise=heal",
     "if_color:1,2:#NOPE:then=heal",
+    "if_color:1,2:#FF0000:then=nope:h",                      # no such step
+    "if_color:1,2:#FF0000:then=if_color:1,2:#FF0000:else=heal",  # nested without a macro
+    "if_color:1,2:#FF0000:min=30%:then=heal",                # min needs an area
+    "if_color:1,2,30x5:#FF0000:min=0%:then=heal",
+    "if_color:1,2,30x5:#FF0000:min=101%:then=heal",
+    "if_color:1,2,30x5:#FF0000:min=lots:then=heal",
+    "if_color:1,2,30x5:#FF0000:min=30%",                     # nothing to run
+    "if_color:1,2,0x5:#FF0000:then=heal",
+    "if_color:1,2,30:#FF0000:then=heal",
+    "if_color:1:#FF0000:then=heal",
+    "wait_for_color:1,2:#NOPE",
+    "wait_for_color:1,2:#FF0000:soon",
+    "wait_for_color:1,2:#FF0000:30:timeout=30",
+    "wait_for_color:1,2:#FF0000:every=0",
+    "wait_for_color:1,2:#FF0000:often=2",
+    "wait_for_color:1,2:#FF0000:min=5%",
 ])
 def test_malformed_rejected_at_load(macros, raw):
     macros(main=[raw], heal=["tap:h"])
@@ -158,3 +174,75 @@ def test_custom_tolerance_cannot_be_saved():
     builder = MacroBuilder().if_color(1, 2, "#FF0000", then="heal", tolerance=30)
     with pytest.raises(ValueError, match="tolerance"):
         export.builder_to_toml(builder, "main")
+
+
+@pytest.mark.parametrize("matches, keys", [(True, ["h"]), (False, ["a"])])
+def test_branches_can_be_single_steps(macros, matches, keys):
+    macros(main=["if_color:1,2:#FF0000:then=tap:h:0.01:else=tap:a"])
+    assert _run(loader.load_macro("main").actions, matches) == keys
+
+
+def test_a_step_keeps_its_own_colons(macros):
+    macros(main=["if_color:1,2:#FF0000:then=type:at 10:30: go"])
+    (action,) = loader.load_macro("main").actions
+    assert action.then_actions == (TypeAction("at 10:30: go"),)
+
+
+def test_kill_combo_through_a_single_step_rejected(macros):
+    macros(main=["press:ctrl", "press:shift", "press:alt", "if_color:1,2:#FF0000:else=tap:f12"])
+    with pytest.raises(KillKeyError):
+        loader.load_macro("main")
+
+
+def test_area_is_read_from_the_macro_file(macros):
+    macros(main=[
+        "if_color:-5,2,30x40:#FF0000:min=12.5%:then=tap:h",
+        "wait_for_color:1,2,30x40:#FF0000:min=5:every=0.2:9",
+    ])
+    check, wait = loader.load_macro("main").actions
+    assert (check.x, check.y, check.size, check.min_percent) == (-5, 2, (30, 40), 12.5)
+    assert (wait.size, wait.min_percent, wait.every, wait.timeout) == ((30, 40), 5, 0.2, 9)
+
+
+@pytest.mark.parametrize("red, min_percent, expected", [
+    (0, None, False), (1, None, True), (29, 30, False), (30, 30, True), (99, 100, False),
+])
+def test_how_much_of_an_area_must_match(monkeypatch, red, min_percent, expected):
+    from PIL import Image
+
+    from keydaemon import screen
+    image = Image.new("RGB", (20, 5), "white")
+    for i in range(red):
+        image.putpixel((i % 20, i // 20), (255, 0, 0))
+    boxes = []
+    monkeypatch.setattr(screen, "_region_image", lambda *box: boxes.append(box) or image)
+    action = IfColorAction(
+        7, 8, "#FF0000", then="tap:h", size=(20, 5), min_percent=min_percent,
+        then_actions=(TapAction("h", 0),), otherwise_actions=(),
+    )
+    ctrl = MagicMock()
+    action.execute(ctrl)
+    assert ctrl.keyboard.press.called is expected
+    assert boxes == [(7, 8, 20, 5)]
+
+
+def test_area_options_load_back_the_same(tmp_path, macros):
+    macros(heal=["tap:h"])
+    builder = (
+        MacroBuilder()
+        .if_color(1, 2, "#FF0000", "heal", "click:left:2", size=(30, 40), min_percent=12.5)
+        .wait_for_color(1, 2, "#FF0000", 9, size=(30, 40), min_percent=5, every=0.2)
+        .wait_for_color(1, 2, "#FF0000")
+    )
+    (tmp_path / "main.toml").write_text(export.builder_to_toml(builder, "main"), encoding="utf-8")
+    assert loader.load_macro("main").actions == loader.resolve_do_actions(builder._actions)
+
+
+@pytest.mark.parametrize("raw, warning", [
+    ("wait_for_color:1,2:#FF0000:every=0.01", "CPU"),
+    ("if_color:1,2,1920x1080:#FF0000:then=tap:h", "smaller area"),
+])
+def test_slow_checks_warn_but_still_load(macros, raw, warning):
+    macros(main=[raw])
+    with pytest.warns(UserWarning, match=warning):
+        loader.load_macro("main")

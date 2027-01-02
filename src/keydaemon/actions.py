@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 import threading
 import time
+import warnings
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
@@ -15,6 +16,8 @@ from keydaemon._types import (
     TAP_DURATION_MAX,
     TAP_DURATION_MIN,
     TAP_STOP_CHECK,
+    COLOR_AREA_LARGE,
+    COLOR_POLL_FAST,
     COLOR_POLL_INTERVAL,
 )
 
@@ -226,6 +229,29 @@ class ScrollAction:
 # Screen condition actions
 # ---------------------------------------------------------------------------
 
+def _check_color(
+    hex_color: str, size: tuple[int, int] | None, min_percent: float | None
+) -> None:
+    """Report a bad color check when the macro is made, not partway through a run."""
+    from keydaemon.screen import hex_to_rgb
+    hex_to_rgb(hex_color)
+    if size is not None:
+        width, height = size
+        if width <= 0 or height <= 0:
+            raise ValueError(f"The area to check needs a width and height above 0, got {width}x{height}")
+        if width * height > COLOR_AREA_LARGE:
+            warnings.warn(
+                f"Checking a {width}x{height} area can take a second or more each time, and the "
+                f"macro can't stop partway through a check. A smaller area is faster.",
+                stacklevel=4,
+            )
+    if min_percent is not None:
+        if size is None:
+            raise ValueError("min only works with an area, like 100,900,300x50")
+        if not 0 < min_percent <= 100:
+            raise ValueError(f"min must be above 0% and at most 100%, got {min_percent:g}%")
+
+
 @dataclass(frozen=True)
 class WaitForColorAction:
     x: int
@@ -233,28 +259,49 @@ class WaitForColorAction:
     hex_color: str
     timeout: float | None = None  # seconds; None = wait forever
     tolerance: int = 10
+    size: tuple[int, int] | None = None  # (width, height) of an area; None = one pixel
+    min_percent: float | None = None  # how much of the area must match; None = any pixel
+    every: float = COLOR_POLL_INTERVAL  # seconds between looks
+
+    def __post_init__(self) -> None:
+        _check_color(self.hex_color, self.size, self.min_percent)
+        if not self.every > 0:
+            raise ValueError(f"every must be above 0 seconds, got {self.every:g}")
+        if self.every < COLOR_POLL_FAST:
+            warnings.warn(
+                f"Checking a color every {self.every:g}s can use a lot of CPU. "
+                f"{COLOR_POLL_FAST:g}s or more is easier on your computer.",
+                stacklevel=3,
+            )
 
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
+        from keydaemon.scheduler import _interruptible_sleep  # runtime import avoids a cycle
         from keydaemon.screen import color_matches
-        elapsed = 0.0
+        started = time.monotonic()
         while not stop_requested():
-            if color_matches(self.x, self.y, self.hex_color, self.tolerance):
+            if color_matches(
+                self.x, self.y, self.hex_color, self.tolerance, self.size, self.min_percent
+            ):
                 return
-            if self.timeout is not None and elapsed >= self.timeout:
-                raise TimeoutError(
-                    f"Pixel at ({self.x},{self.y}) did not match {self.hex_color!r} "
-                    f"within {self.timeout}s"
-                )
-            time.sleep(COLOR_POLL_INTERVAL)
-            elapsed += COLOR_POLL_INTERVAL
+            pause = self.every
+            if self.timeout is not None:
+                left = started + self.timeout - time.monotonic()
+                if left <= 0:
+                    what = "Pixel" if self.size is None else "The {}x{} area".format(*self.size)
+                    raise TimeoutError(
+                        f"{what} at ({self.x},{self.y}) did not match {self.hex_color!r} "
+                        f"within {self.timeout}s"
+                    )
+                pause = min(pause, left)
+            _interruptible_sleep(pause, stop_requested)
 
 
 @dataclass(frozen=True)
 class IfColorAction:
-    """Read one pixel once, then run one of two saved macros' sequences.
+    """Check a pixel or an area once, then run one of two branches.
 
-    ``then`` and ``otherwise`` are macro names; a side left as None does
-    nothing. Like DoAction they are references: the loader fills in
+    ``then`` and ``otherwise`` are each a saved macro's name or one step such as
+    ``tap:h`` (a ":" tells them apart); a side left as None does nothing. Like DoAction they are references: the loader fills in
     ``then_actions`` / ``otherwise_actions`` before anything runs, so a missing
     macro in either branch fails at load time rather than mid-run.
     """
@@ -266,12 +313,13 @@ class IfColorAction:
     tolerance: int = 10
     then_actions: tuple[Action, ...] | None = None
     otherwise_actions: tuple[Action, ...] | None = None
+    size: tuple[int, int] | None = None  # (width, height) of an area; None = one pixel
+    min_percent: float | None = None  # how much of the area must match; None = any pixel
 
     def __post_init__(self) -> None:
-        from keydaemon.screen import hex_to_rgb
-        hex_to_rgb(self.hex_color)  # a bad color should fail now, not mid-run
+        _check_color(self.hex_color, self.size, self.min_percent)
         if not self.then and not self.otherwise:
-            raise ValueError("if_color needs a macro to run: then, otherwise (TOML: else), or both")
+            raise ValueError("if_color needs something to run: then, otherwise (TOML: else), or both")
 
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
         from keydaemon.screen import color_matches
@@ -279,7 +327,9 @@ class IfColorAction:
             raise RuntimeError(
                 "Unresolved if_color branches: a resolution step was skipped before running"
             )
-        matched = color_matches(self.x, self.y, self.hex_color, self.tolerance)
+        matched = color_matches(
+            self.x, self.y, self.hex_color, self.tolerance, self.size, self.min_percent
+        )
         for action in self.then_actions if matched else self.otherwise_actions:
             if stop_requested():
                 return

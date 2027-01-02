@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from pathlib import Path
 
 import click
@@ -40,7 +41,9 @@ STEP_EXAMPLES = """\
     # "move_by:-50,0",                  # move the mouse from where it is now
     # "scroll:-3",                      # scroll down 3 (3 scrolls up)
     # "wait_for_color:500,300:#3A7D44", # wait until that spot is this color
-    # "if_color:500,300:#3A7D44:then=heal:else=attack",  # check a color, then run one of two macros
+    # "wait_for_color:500,300:#3A7D44:every=0.2:30",  # look every 0.2 seconds, give up after 30
+    # "if_color:500,300:#3A7D44:then=heal:else=tap:a",  # check a color, then run a macro or one step
+    # "if_color:100,900,300x50:#C0392B:min=30%:else=heal",  # the same for an area: is 30% this color?
     # "do:other_macro",                 # run another macro's steps
     # "stop:self",                      # stop this macro
     # "stop:all",                       # stop everything"""
@@ -134,6 +137,8 @@ run = [
 @click.version_option(package_name="keydaemon")
 def main() -> None:
     """keydaemon - background daemon for keyboard/mouse automation."""
+    # Plain sentences instead of Python's file name, line number and source line.
+    warnings.showwarning = lambda message, *_, **__: click.echo(f"Warning: {message}", err=True)
 
 
 @main.command()

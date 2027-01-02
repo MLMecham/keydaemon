@@ -14,4 +14,6 @@ SMOOTH_STEPS = 20
 SMOOTH_STEP_DELAY = 0.01
 
 SCHEDULER_TICK = 0.05
-COLOR_POLL_INTERVAL = 1.0
+COLOR_POLL_INTERVAL = 0.5      # how often wait_for_color looks, unless told otherwise
+COLOR_POLL_FAST = 0.05         # looking more often than this gets a warning
+COLOR_AREA_LARGE = 800 * 600   # so does checking more pixels than this

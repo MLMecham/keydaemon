@@ -167,12 +167,23 @@ sequence = [
 | `move_to:500,300` / `move_to:500,300:smooth` | Absolute cursor move (±5 px jitter) |
 | `move_by:-50,0` | Relative move (drags, camera) |
 | `scroll:3` / `scroll:-3` / `scroll:3:horizontal` | Scroll up / down / sideways |
-| `wait_for_color:234,456:#3A7D44` / `...:#3A7D44:30` | Pause until a pixel matches, checking once a second. With a timeout, the macro stops with an error if it never does |
-| `if_color:234,456:#3A7D44:then=heal:else=attack` | Check a pixel once, then run one of two saved macros (either side optional) |
+| `wait_for_color:234,456:#3A7D44` / `...:#3A7D44:30` | Pause until a pixel matches. With a timeout, the macro stops with an error if it never does |
+| `wait_for_color:234,456:#3A7D44:every=0.2` | The same, but check every 0.2 seconds instead of every 0.5 |
+| `if_color:234,456:#3A7D44:then=heal:else=tap:a` | Check a pixel once, then run a saved macro (`heal`) or one step (`tap:a`). Either side is optional |
+| `if_color:100,900,300x50:#C0392B:min=30%:else=heal` | Check an area instead (see below) |
 | `stop:self` / `stop:all` | The macro stops itself / everything ([safety](safety.md)) |
 | `do:other_macro` | Inline another macro's sequence (flattened at load, cycles rejected) |
 
 Colors match if red, green and blue are each within 10 (out of 255) of the one you gave.
+
+### Checking an area
+
+`if_color` and `wait_for_color` can check an area instead of one pixel. Give its top-left corner and then its size: `100,900,300x50` is 300 pixels wide and 50 tall.
+
+- **Without `min`**, one matching pixel anywhere in the area is enough. A single stray pixel counts, so try `min=1%` if it matches when it shouldn't.
+- **With `min=30%`**, at least 30% of the area has to match.
+
+Smaller areas are faster. keydaemon warns you about areas bigger than 800x600, and about checking more often than every 0.05 seconds, but runs them anyway.
 
 ### Screen positions
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from keydaemon._paths import macro_path
-from keydaemon._types import LOOP_FOREVER
+from keydaemon._types import COLOR_POLL_INTERVAL, LOOP_FOREVER
 from keydaemon.actions import (
     Action,
     ClickAction,
@@ -42,6 +42,13 @@ def _toml_str(value: str, context: str) -> str:
         raise ValueError(f"{context} contains a newline — not expressible in a macro TOML string")
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
+
+
+def _color_check_str(a: WaitForColorAction | IfColorAction) -> str:
+    """The part that says where to look, which color, and how much of it."""
+    size = "" if a.size is None else f",{a.size[0]}x{a.size[1]}"
+    least = "" if a.min_percent is None else f":min={a.min_percent}%"
+    return f"{a.x},{a.y}{size}:{a.hex_color}{least}"
 
 
 def _action_str(a: Action) -> str:
@@ -74,12 +81,14 @@ def _action_str(a: Action) -> str:
     if isinstance(a, WaitForColorAction):
         if a.tolerance != 10:
             raise ValueError("wait_for_color with non-default tolerance can't be expressed in TOML")
-        s = f"wait_for_color:{a.x},{a.y}:{a.hex_color}"
+        s = f"wait_for_color:{_color_check_str(a)}"
+        if a.every != COLOR_POLL_INTERVAL:
+            s += f":every={a.every}"
         return s if a.timeout is None else f"{s}:{a.timeout}"
     if isinstance(a, IfColorAction):
         if a.tolerance != 10:
             raise ValueError("if_color with non-default tolerance can't be expressed in TOML")
-        s = f"if_color:{a.x},{a.y}:{a.hex_color}"
+        s = f"if_color:{_color_check_str(a)}"
         if a.then:
             s += f":then={a.then}"
         return f"{s}:else={a.otherwise}" if a.otherwise else s

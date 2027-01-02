@@ -117,7 +117,7 @@ import keydaemon
 
 ## Choose what to do from a color
 
-`.if_color()` checks a pixel once and runs one of two saved macros. Put it in a loop to keep checking:
+`.if_color()` checks a pixel once and runs one of two branches. Put it in a loop to keep checking:
 
 ```python
 import keydaemon
@@ -132,7 +132,20 @@ keydaemon.macro().click().save("attack")
     .save("fight"))                        # → keydaemon run fight
 ```
 
-In TOML that line is `"if_color:120,980:#C0392B:then=heal:else=attack"`. Leave out either side to do nothing in that case. Branches follow the same rules as `.do()`: they are references, cycles are rejected, and a missing macro is reported before anything runs.
+In TOML that line is `"if_color:120,980:#C0392B:then=heal:else=attack"`. Leave out either side to do nothing in that case. For one step you don't need a saved macro: `then="tap:h"` works too. Saved macros follow the same rules as `.do()`: they are references, cycles are rejected, and a missing macro is reported before anything runs.
+
+One pixel is easy to miss if something moves, so you can check an area instead. This heals when less than 30% of a health bar is still red:
+
+```python
+(keydaemon.macro()
+    .if_color(100, 900, "#C0392B", size=(300, 50), min_percent=30, otherwise="tap:h")
+    .every(0.5).loop()
+    .exit_key("f8")
+    .run()
+    .join())
+```
+
+In TOML that line is `"if_color:100,900,300x50:#C0392B:min=30%:else=tap:h"`. Without a minimum, one matching pixel anywhere in the area is enough.
 
 ## Read the screen from Python
 
