@@ -1,4 +1,4 @@
-"""[checks], and the if, else_if, else, repeat and skip:rest steps that use them."""
+"""[checks], and the if, else_if, else, repeat and next:round steps that use them."""
 import itertools
 import time
 import warnings
@@ -9,7 +9,7 @@ import pytest
 from keydaemon import loader, screen
 from keydaemon.actions import (
     Branch, IfAction, KillAllAction, PressAction, ReleaseAction, RepeatAction, SelfStopAction,
-    SkipRestAction, TapAction,
+    NextRoundAction, TapAction,
 )
 from keydaemon.builder import MacroBuilder
 from keydaemon.checks import Check, parse_condition
@@ -143,12 +143,12 @@ def test_only_the_first_match_runs(macros, look, true, keys):
     ('{ if = "a", do = [{ if = "b", do = "tap:1" }, { else = "tap:2" }, "tap:3"] }, { else = "tap:4" }', "a", "23"),
     ('{ if = "a", do = [{ if = "b", do = "tap:1" }, { else = "tap:2" }, "tap:3"] }, { else = "tap:4" }', "ab", "13"),
     ('{ if = "a", do = [] }, { else = "tap:4" }', "a", ""),
-    # repeat, and skip:rest in it
+    # repeat, and next:round in it
     ('{ repeat = 3, do = "tap:1" }, "tap:z"', "", "111z"),
-    ('{ repeat = 2, do = ["tap:1", { if = "a", do = "skip:rest" }, "tap:2"] }, "tap:z"', "a", "11z"),
-    ('{ repeat = 2, do = ["tap:1", { if = "a", do = "skip:rest" }, "tap:2"] }, "tap:z"', "", "1212z"),
-    ('{ repeat = 2, do = [{ repeat = 2, do = ["tap:1", "skip:rest", "tap:2"] }, "tap:3"] }', "", "113113"),
-    ('"tap:1", "if_color:0,0:#FF0000:then=skip:rest", "tap:2"', "a", "1"),
+    ('{ repeat = 2, do = ["tap:1", { if = "a", do = "next:round" }, "tap:2"] }, "tap:z"', "a", "11z"),
+    ('{ repeat = 2, do = ["tap:1", { if = "a", do = "next:round" }, "tap:2"] }, "tap:z"', "", "1212z"),
+    ('{ repeat = 2, do = [{ repeat = 2, do = ["tap:1", "next:round", "tap:2"] }, "tap:3"] }', "", "113113"),
+    ('"tap:1", "if_color:0,0:#FF0000:then=next:round", "tap:2"', "a", "1"),
 ])
 def test_what_runs(macros, look, steps, true, keys):
     macros(main=steps)
@@ -157,14 +157,14 @@ def test_what_runs(macros, look, steps, true, keys):
 
 
 def test_skipping_a_round_of_the_macro_still_counts_and_waits(macros, no_waiting):
-    macros(main='"tap:1", "skip:rest", "tap:2"')
+    macros(main='"tap:1", "next:round", "tap:2"')
     assert _keys(_load(), rounds=3, interval=10) == "111"
     assert 20 <= no_waiting[0] < 21
 
 
 @pytest.mark.parametrize("how", ['"do:inner"', '{ if = "a", do = "inner" }', '"if_color:0,0:#FF0000:then=inner"'])
 def test_skip_in_a_macro_run_by_another_only_ends_that_one(macros, look, how):
-    macros(inner='"tap:1", { if = "a", do = "skip:rest" }, "tap:2"', main=f'{how}, "tap:z"')
+    macros(inner='"tap:1", { if = "a", do = "next:round" }, "tap:2"', main=f'{how}, "tap:z"')
     look("a")
     assert _keys(_load()) == "1z"
 
@@ -185,7 +185,7 @@ def test_a_macro_run_by_another_uses_its_own_checks(macros, look):
 
 def test_a_text_trigger_can_skip(macros):
     from keydaemon.runner import ExpandRunner
-    macros(main='"tap:1", "skip:rest", "tap:2"')
+    macros(main='"tap:1", "next:round", "tap:2"')
     runner = ExpandRunner(pattern="go", actions=_load())
     runner._ctrl = MagicMock()
     runner._run_actions()
@@ -194,10 +194,10 @@ def test_a_text_trigger_can_skip(macros):
 
 
 # ---------------------------------------------------------------------------
-# within
+# wait_up_to
 # ---------------------------------------------------------------------------
 
-WAITING = '{ if = "a", within = 2, do = "tap:1" }, { else = "tap:2" }'
+WAITING = '{ if = "a", wait_up_to = 2, do = "tap:1" }, { else = "tap:2" }'
 
 
 def test_within_gives_up_after_the_time(macros, look, no_waiting):
@@ -216,14 +216,14 @@ def test_within_goes_on_as_soon_as_it_is_true(macros, look, no_waiting):
 
 
 def test_check_every_sets_how_often_it_looks(macros, look):
-    macros(main=WAITING.replace("within = 2", "within = 2, check_every = 1"))
+    macros(main=WAITING.replace("wait_up_to = 2", "wait_up_to = 2, check_every = 1"))
     looked = look("")
     _keys(_load())
     assert len(looked) == 3
 
 
 def test_later_branches_use_the_last_look_and_not_an_old_one(macros, look):
-    macros(main='{ if = "b and c", do = "tap:1" }, { else_if = "a", within = 0.5, do = "tap:2" },'
+    macros(main='{ if = "b and c", do = "tap:1" }, { else_if = "a", wait_up_to = 0.5, do = "tap:2" },'
                 '{ else_if = "a or b", do = "tap:3" }')
     looked = look("b")
     assert _keys(_load()) == "3"
@@ -234,7 +234,7 @@ def test_stopping_while_it_looks_runs_nothing(look, no_waiting):
     look("")
     ctrl = MagicMock()
     step = IfAction((
-        Branch(parse_condition("a", CHECKS), (TapAction("1"),), within=60),
+        Branch(parse_condition("a", CHECKS), (TapAction("1"),), wait_up_to=60),
         Branch(None, (TapAction("2"),)),
     ))
     step.execute(ctrl, lambda: no_waiting[0] > 3)
@@ -265,17 +265,17 @@ def test_stopping_between_the_checks_of_one_condition(look):
     ('{ if = "a", repeat = 2, do = "tap:1" }', "can't share one { }"),
     ('{ if = "a" }', "needs a do"), ('{ repeat = 2 }', "needs a do"), ('{ do = "tap:1" }', "needs if, else_if"),
     ('{ if = "a", do = [] }, { else = true }', "do is a step"), ('{ else = true, do = "tap:1" }', "right after it"), ("{ }", "needs if, else_if"),
-    ('{ esle = "tap:1" }', 'Did you mean "else"?'), ('{ if = "a", do = "tap:1", withn = 2 }', 'Did you mean "within"?'),
+    ('{ esle = "tap:1" }', 'Did you mean "else"?'), ('{ if = "a", do = "tap:1", wait_upto = 2 }', 'Did you mean "wait_up_to"?'),
     ('{ if = "a", do = 5 }', "do is a step"), ('{ if = "a", do = "" }', "do is a step"),
-    ('{ if = "a", do = "tap:1", within = "2" }', "without quotes"), ('{ if = "a", do = "tap:1", within = 0 }', "above 0"),
-    ('{ if = "a", do = "tap:1", within = 2, check_every = 0 }', "above 0"),
-    ('{ if = "a", do = "tap:1", check_every = 2 }', "needs a within"), ('{ if = "a", then = "tap:1" }', 'Did you mean "do"?'),
-    ('{ if = "a", do = "tap:1", within = 2, every = 1 }', 'Did you mean "check_every"?'),
+    ('{ if = "a", do = "tap:1", wait_up_to = "2" }', "without quotes"), ('{ if = "a", do = "tap:1", wait_up_to = 0 }', "above 0"),
+    ('{ if = "a", do = "tap:1", wait_up_to = 2, check_every = 0 }', "above 0"),
+    ('{ if = "a", do = "tap:1", check_every = 2 }', "needs a wait_up_to"), ('{ if = "a", then = "tap:1" }', 'Did you mean "do"?'),
+    ('{ if = "a", do = "tap:1", wait_up_to = 2, every = 1 }', 'Did you mean "check_every"?'),
     ('{ times = 3, do = "tap:1" }', 'Did you mean "repeat"?'),
     ('{ repeat = 0, do = "tap:1" }', "from 1 up"), ('{ repeat = -1, do = "tap:1" }', "[behavior]"),
     ('{ repeat = 2.0, do = "tap:1" }', "from 1 up"), ('{ repeat = true, do = "tap:1" }', "from 1 up"),
     ('{ if = "a", do = "click" }', "click:left"), ('"heal"', "write do:heal"), ("5", "a step is text in quotes"),
-    ('"skip:all"', "skip:rest"), ('{ if = "a", do = "main" }', "Circular"),
+    ('"next:rounds"', "next:round"), ('{ if = "a", do = "main" }', "Circular"),
 ])
 def test_mistakes_say_what_is_wrong(macros, steps, problem):
     macros(heal='"tap:h"', main=steps)
@@ -296,7 +296,7 @@ def _reads_new_toml():
 @pytest.mark.skipif(_reads_new_toml(), reason="this TOML reader allows it")
 @pytest.mark.parametrize("steps", [
     '{ if = "a",\n do = "tap:1" }', '{ if = "a", # why\n do = "tap:1" }', '"{", { if = "a"\n, do = "tap:1" }',
-    '{ if = "a", do = [\n"tap:1",\n],\n within = 2 }',
+    '{ if = "a", do = [\n"tap:1",\n],\n wait_up_to = 2 }',
 ])
 def test_line_breaks_inside_a_step(macros, steps):
     macros(main=steps)
@@ -374,10 +374,10 @@ F12 = TapAction("f12")
     ([RepeatAction(2, (F12, CTRL, SHIFT, ALT))], False),
     ([RepeatAction(3, (_if([F12], other=[_if([CTRL], [SHIFT], [ALT])]),))], True),
     ([RepeatAction(4, (_if([F12], other=[_if([CTRL], [SHIFT], [ALT])]),))], False),
-    ([RepeatAction(2, (CTRL, SHIFT, _if([SkipRestAction()]), NO_CTRL)), ALT, F12], False),  # skips the release
+    ([RepeatAction(2, (CTRL, SHIFT, _if([NextRoundAction()]), NO_CTRL)), ALT, F12], False),  # skips the release
     ([RepeatAction(2, (CTRL, SHIFT, NO_CTRL)), ALT, F12], True),
     ([CTRL, SHIFT, RepeatAction(1, (NO_CTRL,)), ALT, F12], True),   # it always runs
-    ([CTRL, SHIFT, SkipRestAction(), ALT, F12], True),
+    ([CTRL, SHIFT, NextRoundAction(), ALT, F12], True),
     ([CTRL, SHIFT, _if([KillAllAction()], other=[NO_CTRL]), ALT, F12], True),
     ([RepeatAction(10**9, (CTRL, SHIFT, NO_CTRL)), ALT, F12], True),
 ])
@@ -390,7 +390,7 @@ def test_guard_follows_every_path(actions, allowed):
 
 
 def test_guard_remembers_keys_held_past_a_skip():
-    actions = [F12, CTRL, SHIFT, ALT, _if([SkipRestAction()]), NO_CTRL]
+    actions = [F12, CTRL, SHIFT, ALT, _if([NextRoundAction()]), NO_CTRL]
     ensure_kill_key_unreachable(actions)
     with pytest.raises(KillKeyError):
         ensure_kill_key_unreachable(actions, repeat_times=2)
@@ -415,13 +415,13 @@ def _everything():
         MacroBuilder()
         .check("a", 0, 0, "#FF0000")
         .check("b", 1, 0, "#FF0000", 7.5, size=(3, 4), min_percent=12.5, method="hue")
-        .if_("a and not b", "tap:1", within=2, check_every=0.25)
+        .if_("a and not b", "tap:1", wait_up_to=2, check_every=0.25)
         .else_if("b", ["tap:2", 'type:say "hi" \\o/', "do:heal"])
-        .else_(MacroBuilder().check("c", 2, 0, "#FF0000").if_("c", "heal").else_("skip:rest").tap("x", 0.1))
+        .else_(MacroBuilder().check("c", 2, 0, "#FF0000").if_("c", "heal").else_("next:round").tap("x", 0.1))
         .repeat_steps(3, MacroBuilder().tap("r").repeat_steps(2, [
             "press:shift", "wait:0.5", "type:a long enough step to need its own line", "release:shift",
         ]))
-        .skip_rest()
+        .next_round()
     )
 
 
@@ -431,7 +431,7 @@ def test_python_and_toml_give_the_same_steps(macros):
     path = builder.save("main")
     assert loader.load_macro("main").actions == loader.resolve_do_actions(builder._actions, builder._checks)
     text = path.read_text(encoding="utf-8")
-    assert '{ if = "a and not b", within = 2, check_every = 0.25, do = "tap:1" },' in text
+    assert '{ if = "a and not b", wait_up_to = 2, check_every = 0.25, do = "tap:1" },' in text
     assert max(map(len, text.splitlines())) < 120
 
 

@@ -30,7 +30,7 @@ from keydaemon.actions import (
     RepeatAction,
     ScrollAction,
     SelfStopAction,
-    SkipRestAction,
+    NextRoundAction,
     TableStep,
     TapAction,
     TypeAction,
@@ -73,7 +73,7 @@ _STEP_FORMS = {
     "move_by": (rf"{_WHOLE},{_WHOLE}(?::\s*(smooth)\s*)?", "move_by:-50,0 or move_by:-50,0:smooth"),
     "scroll": (rf"{_WHOLE}(?::\s*(horizontal)\s*)?", "scroll:-3 or scroll:3:horizontal"),
     "stop": (r"\s*(self|all)\s*", "stop:self or stop:all"),
-    "skip": (r"\s*(rest)\s*", "skip:rest"),
+    "next": (r"\s*(round)\s*", "next:round"),
     "do": (r"([^:]*[^:\s][^:]*)", "do:heal, with the name of a macro"),
 }
 _COLOR_STEPS = ("wait_for_color", "if_color")
@@ -111,8 +111,8 @@ def _parse_action(raw: str, source: _Source) -> list[Action]:
         return [ScrollAction(amount=int(args[0]), horizontal=bool(args[1]))]
     if verb == "stop":
         return [SelfStopAction() if args[0] == "self" else KillAllAction()]
-    if verb == "skip":
-        return [SkipRestAction()]
+    if verb == "next":
+        return [NextRoundAction()]
     return _load_do(args[0].strip(), source)
 
 
@@ -313,15 +313,15 @@ def _load_do(name: str, source: _Source) -> list[Action]:
         raise ValueError(f'"{name}" is a profile, and a step can only run a macro')
     inner = _Source(path, source.seen | {key}, _read_checks(data, f"{path.name}: "))
     actions = _parse_steps(data.get("actions", {}).get("sequence", []), inner, f"{path.name}, ")
-    # Its skip:rest must end this macro and not the one running it, and one round of a
+    # Its next:round must end this macro and not the one running it, and one round of a
     # repeat does just that.
     return [RepeatAction(1, tuple(actions))] if _can_skip(actions) else actions
 
 
 def _can_skip(actions: Iterable[Action]) -> bool:
-    """Whether a skip:rest in `actions` would reach whatever is running them."""
+    """Whether a next:round in `actions` would reach whatever is running them."""
     for action in actions:
-        if isinstance(action, SkipRestAction):
+        if isinstance(action, NextRoundAction):
             return True
         if isinstance(action, IfColorAction):
             sides = [action.then_actions or (), action.otherwise_actions or ()]
@@ -410,8 +410,8 @@ def _parse_plain(item: Any, source: _Source) -> list[Action]:
 
 # Each kind of step in { }, and everything it can have.
 _TABLE_KEYS = {
-    "if": ("if", "do", "within", "check_every"),
-    "else_if": ("else_if", "do", "within", "check_every"),
+    "if": ("if", "do", "wait_up_to", "check_every"),
+    "else_if": ("else_if", "do", "wait_up_to", "check_every"),
     "else": ("else",),
     "repeat": ("repeat", "do"),
 }
@@ -460,7 +460,7 @@ def _table_kind(table: dict[str, Any]) -> str:
 
 def _key_hint(key: str, known: Iterable[str]) -> str:
     """did_you_mean() that also knows words people may bring from elsewhere."""
-    other = {"then": "do", "every": "check_every", "timeout": "within", "times": "repeat", "elif": "else_if"}
+    other = {"then": "do", "every": "check_every", "timeout": "wait_up_to", "within": "wait_up_to", "times": "repeat", "elif": "else_if"}
     return f' Did you mean "{other[key]}"?' if other.get(key) in known else did_you_mean(key, known)
 
 
@@ -470,15 +470,15 @@ def _parse_branch(table: dict[str, Any], kind: str, source: _Source, place: str)
     condition = parse_condition(table[kind], source.checks)
     source.used.update(condition.checks)
     timing = {}
-    for name in ("within", "check_every"):
+    for name in ("wait_up_to", "check_every"):
         value = table.get(name)
         if value is None:
             continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{name} needs a number of seconds, like {name} = 5, without quotes")
         timing["every" if name == "check_every" else name] = value
-    if "every" in timing and "within" not in timing:
-        raise ValueError("check_every is how often to look during within, so it needs a within too")
+    if "every" in timing and "wait_up_to" not in timing:
+        raise ValueError("check_every is how often to look during wait_up_to, so it needs a wait_up_to too")
     return Branch(condition, tuple(_parse_do(table["do"], source, place)), **timing)
 
 
