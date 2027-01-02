@@ -114,7 +114,7 @@ It only remembers the color that covers the most. For a link on a white page tha
 To see afterwards what the screen looked like, add `--pictures my_folder`. It saves a screenshot of every monitor at each click (very fast clicks can miss theirs), which `keydaemon check my_macro --image my_folder/click-1.png` can read.
 
 !!! warning "Pictures show everything on your screens"
-    They are only saved when you ask for them, and only to the folder you give. Close anything private first, and look at them before sharing them.
+    They are only saved when you ask for them, and only to the folder you give. Each can be several megabytes, or more than 10 with several monitors. Close anything private first, and look at them before sharing them.
 
 If a macro with that name exists, capture refuses. Made a mistake? Run it again with `--force` to record over it.
 
