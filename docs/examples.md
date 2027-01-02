@@ -158,7 +158,7 @@ import keydaemon
     .check("in_menu", 800, 400, "#3B82F6", size=(200, 80), min_percent=50)
     .check("health_ok", 100, 900, "#3A7D44", size=(300, 50), min_percent=30)
     .check("enemy", 900, 300, "#C0392B", size=(400, 300), min_percent=1)
-    .if_("in_menu", ["tap:esc", "skip:rest"])
+    .if_("in_menu", ["tap:esc", "next:round"])
     .if_("not health_ok", keydaemon.macro().tap("1").wait(1))
     .else_if("enemy", "attack")            # a saved macro
     .else_("tap:w")
@@ -167,7 +167,7 @@ import keydaemon
     .save("fight"))                        # → keydaemon run fight
 ```
 
-What to run can be one step written as in a macro file, a saved macro's name, a list of steps, or another builder. `within=20` keeps looking for up to 20 seconds, and `.repeat_steps(3, ...)` repeats a few steps. The [CLI guide](cli.md#checks-and-if-steps) explains the rules and shows the same thing in a macro file.
+What to run can be one step written as in a macro file, a saved macro's name, a list of steps, or another builder. `wait_up_to=20` keeps looking for up to 20 seconds, and `.repeat_steps(3, ...)` repeats a few steps. The [CLI guide](cli.md#checks-and-if-steps) explains the rules and shows the same thing in a macro file.
 
 ## Read the screen from Python
 

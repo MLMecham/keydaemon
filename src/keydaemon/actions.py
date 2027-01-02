@@ -354,12 +354,12 @@ class Branch:
     """One side of an IfAction."""
     condition: Condition | None  # None: the else, which needs nothing to be true
     actions: tuple[Action, ...]
-    within: float | None = None  # seconds to keep looking; None = look once
+    wait_up_to: float | None = None  # seconds to keep looking; None = look once
     every: float = COLOR_POLL_INTERVAL  # seconds between looks
 
     def __post_init__(self) -> None:
-        if self.within is not None and not self.within > 0:
-            raise ValueError(f"within must be above 0 seconds, got {self.within:g}")
+        if self.wait_up_to is not None and not self.wait_up_to > 0:
+            raise ValueError(f"wait_up_to must be above 0 seconds, got {self.wait_up_to:g}")
         _check_every(self.every)
 
     def is_chosen(self, answers: dict[str, bool], stop_requested: Callable[[], bool]) -> bool:
@@ -369,7 +369,7 @@ class Branch:
         while not stop_requested():
             if self.condition is None or self.condition.is_true(answers, stop_requested):
                 return True
-            left = started + (self.within or 0) - time.monotonic()
+            left = started + (self.wait_up_to or 0) - time.monotonic()
             if left <= 0:
                 return False
             _interruptible_sleep(min(self.every, left), stop_requested)
@@ -396,7 +396,7 @@ class IfAction:
 
 @dataclass(frozen=True)
 class RepeatAction:
-    """Run some steps several times. skip:rest inside goes on to the next round."""
+    """Run some steps several times. next:round inside goes on to the next round."""
     times: int
     actions: tuple[Action, ...]
 
@@ -413,20 +413,20 @@ class RepeatAction:
                 return
             try:
                 _run_steps(self.actions, ctrl, stop_requested)
-            except _SkipRest:
+            except _NextRound:
                 pass
 
 
 @dataclass(frozen=True)
-class SkipRestAction:
+class NextRoundAction:
     """Skip to the next round of the nearest repeat, or of the macro."""
 
     def execute(self, ctrl: InputController, stop_requested: Callable[[], bool] = lambda: False) -> None:
-        raise _SkipRest()
+        raise _NextRound()
 
 
-class _SkipRest(Exception):
-    """Raised by SkipRestAction, and caught by whatever is repeating the steps."""
+class _NextRound(Exception):
+    """Raised by NextRoundAction, and caught by whatever is repeating the steps."""
 
 
 # ---------------------------------------------------------------------------
@@ -519,7 +519,7 @@ Action = (
     | IfColorAction
     | IfAction
     | RepeatAction
-    | SkipRestAction
+    | NextRoundAction
     | SelfStopAction
     | KillAllAction
     | DoAction

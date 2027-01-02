@@ -24,13 +24,13 @@ sequence = [
     { if = "bag_full", do = [
         "do:go_to_shop",
         "tap:e",
-        { if = "shop_open", within = 5, do = "sell_all" },
+        { if = "shop_open", wait_up_to = 5, do = "sell_all" },
         { else = "walk_back" },
     ] },
     { else = [
         "do:look_around",
         "tap:f",
-        { if = "in_danger", do = ["do:run_away", "skip:rest"] },
+        { if = "in_danger", do = ["do:run_away", "next:round"] },
         { else = "walk_back" },
     ] },
     "tap:m",

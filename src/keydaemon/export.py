@@ -30,7 +30,7 @@ from keydaemon.actions import (
     ReleaseAction,
     ScrollAction,
     SelfStopAction,
-    SkipRestAction,
+    NextRoundAction,
     TableStep,
     TapAction,
     TypeAction,
@@ -106,8 +106,8 @@ def _action_str(a: Action) -> str:
         return f"{s}:else={a.otherwise}" if a.otherwise else s
     if isinstance(a, SelfStopAction):
         return "stop:self"
-    if isinstance(a, SkipRestAction):
-        return "skip:rest"
+    if isinstance(a, NextRoundAction):
+        return "next:round"
     if isinstance(a, KillAllAction):
         return "stop:all"
     if isinstance(a, DoAction):

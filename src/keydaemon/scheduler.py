@@ -5,7 +5,7 @@ import time
 from typing import Callable
 
 from keydaemon._types import LOOP_FOREVER, SCHEDULER_TICK
-from keydaemon.actions import Action, _SelfStop, _SkipRest
+from keydaemon.actions import Action, _SelfStop, _NextRound
 
 
 def run_scheduled(
@@ -34,7 +34,7 @@ def run_scheduled(
                 action.execute(controller, stop_requested)
             except _SelfStop:
                 return
-            except _SkipRest:
+            except _NextRound:
                 break  # this round still counts, and still waits for the interval
 
         iteration += 1

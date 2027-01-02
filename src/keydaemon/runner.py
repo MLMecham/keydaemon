@@ -457,7 +457,7 @@ class ExpandRunner(Runner):
         self._action_thread.start()
 
     def _run_actions(self) -> None:
-        from keydaemon.actions import _SelfStop, _SkipRest
+        from keydaemon.actions import _SelfStop, _NextRound
 
         if self._ctrl is None:
             self._ctrl = _make_controller()
@@ -467,7 +467,7 @@ class ExpandRunner(Runner):
                 if self._stop_event.is_set():
                     break
                 action.execute(ctrl, self._stop_event.is_set)
-        except _SkipRest:
+        except _NextRound:
             pass
         except _SelfStop:
             # stop:self / stop:all inside an expansion sequence stops this runner.

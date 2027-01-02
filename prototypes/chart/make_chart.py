@@ -1,7 +1,7 @@
 """Draws the macros in macros/ as one web page: python make_chart.py, then open chart.html.
 
 A throwaway test of two things: whether a flow chart is a good way to read a macro, and
-whether the draft file format (checks, if, repeat, skip:rest) holds up. It reads the
+whether the draft file format (checks, if, repeat, next:round) holds up. It reads the
 files itself, because keydaemon can't run that format yet.
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ def describe(step: str) -> dict[str, Any]:
     parts = rest.split(":")
     if verb == "do":
         return {"t": "macro", "name": rest}
-    if step == "skip:rest":
+    if step == "next:round":
         return {"t": "skip"}
     if verb == "stop":
         return {"t": "stop", "text": "Stop this macro" if rest == "self" else "Stop everything"}
@@ -80,7 +80,7 @@ def sequence(items: list[Any]) -> list[dict[str, Any]]:
         elif "if" in item or "else_if" in item:
             text = item.get("if", item.get("else_if"))
             branch = {
-                "cond": text, "expr": condition(text), "within": item.get("within"),
+                "cond": text, "expr": condition(text), "wait_up_to": item.get("wait_up_to"),
                 "body": body(item["do"]),
             }
             if "if" in item:
