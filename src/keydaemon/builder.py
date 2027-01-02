@@ -363,6 +363,7 @@ class MacroBuilder:
         from keydaemon._paths import macro_path
         from keydaemon.export import builder_to_toml
         from keydaemon.guard import ensure_kill_key_unreachable
+        from keydaemon.loader import check_saved
 
         ensure_kill_key_unreachable(
             self._actions, hotkey=self._hotkey, exit_key=self._exit_key, name=name,
@@ -370,5 +371,6 @@ class MacroBuilder:
         )
         text = builder_to_toml(self, name=name, description=description)
         path = macro_path(name)
+        check_saved(text, path.name)
         path.write_text(text, encoding="utf-8")
         return path

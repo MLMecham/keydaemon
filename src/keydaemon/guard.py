@@ -17,7 +17,15 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from keydaemon._types import GLOBAL_KILL_KEY, LOOP_FOREVER
-from keydaemon.actions import Action, IfColorAction, PressAction, ReleaseAction, TapAction
+from keydaemon.actions import (
+    Action,
+    IfColorAction,
+    KillAllAction,
+    PressAction,
+    ReleaseAction,
+    SelfStopAction,
+    TapAction,
+)
 from keydaemon.errors import MacroError
 
 # Left/right variants count as the modifier itself — pynput's GlobalHotKeys
@@ -44,6 +52,13 @@ def _combo_keys(combo: str) -> frozenset[str]:
 
 
 _KILL_COMBO = _combo_keys(GLOBAL_KILL_KEY)
+# Plain shift is the left one. Letting go of one side leaves the other held.
+_SAME_KEY = {"ctrl_l": "ctrl", "control": "ctrl", "shift_l": "shift", "alt_l": "alt"}
+
+
+def _physical_key(key: str) -> str:
+    key = key.strip().lower().strip("<>")
+    return _SAME_KEY.get(key, key)
 
 
 class KillKeyError(MacroError):
@@ -96,7 +111,8 @@ def _walk(
     """Follow every path through `actions`, returning the possible held-key sets.
 
     Only the combo's own keys are tracked, so branching can't blow up: there are
-    at most 2 ** len(_KILL_COMBO) distinct states however many if_colors exist.
+    at most 256 distinct states (left and right keys count separately) however many
+    if_colors exist. A path ends at stop:self or stop:all.
     """
     for action in actions:
         if isinstance(action, IfColorAction):
@@ -105,11 +121,15 @@ def _walk(
                 | _walk(action.otherwise_actions or (), states, name)
             )
         elif isinstance(action, (PressAction, TapAction)):
-            pressed = {held | ({_normalize_key(action.key)} & _KILL_COMBO) for held in states}
-            if _KILL_COMBO in pressed:
+            if _normalize_key(action.key) not in _KILL_COMBO:
+                continue
+            pressed = {held | {_physical_key(action.key)} for held in states}
+            if any({_normalize_key(key) for key in held} >= _KILL_COMBO for held in pressed):
                 _reject(name, "presses every key of")
             if isinstance(action, PressAction):
                 states = pressed
         elif isinstance(action, ReleaseAction):
-            states = {held - {_normalize_key(action.key)} for held in states}
+            states = {held - {_physical_key(action.key)} for held in states}
+        elif isinstance(action, (SelfStopAction, KillAllAction)):
+            return set()
     return states

@@ -118,3 +118,24 @@ def test_builders_and_text_triggers_count_as_repeating(builder):
     macro = builder().tap("f12").press("ctrl").press("shift").press("alt")
     with pytest.raises(KillKeyError):
         macro.run()
+
+
+@pytest.mark.parametrize("press, release, allowed", [
+    ("shift_l", "shift_r", False),  # the left one is still down
+    ("shift_r", "shift", False),
+    ("shift_l", "shift", True),     # two names for the same key
+    ("shift", "shift_l", True),
+])
+def test_left_and_right_keys_are_separate(press, release, allowed):
+    actions = [PressAction("ctrl"), PressAction("alt_gr"), PressAction(press), ReleaseAction(release),
+               TapAction("f12")]
+    if allowed:
+        ensure_kill_key_unreachable(actions)
+    else:
+        with pytest.raises(KillKeyError):
+            ensure_kill_key_unreachable(actions)
+
+
+def test_nothing_after_stop_self_counts():
+    actions = [TapAction("f12"), PressAction("ctrl"), PressAction("shift"), PressAction("alt"), SelfStopAction()]
+    ensure_kill_key_unreachable(actions, repeat_times=-1)

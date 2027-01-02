@@ -40,6 +40,8 @@ def _resolve_key(name: str, Key: object) -> object:
     if name in ("arrow_up", "arrow_down", "arrow_left", "arrow_right"):
         name = name[len("arrow_"):]
     resolved = getattr(Key, name, None)
+    if resolved is None and len(name) > 1:
+        raise ValueError(f'This computer has no "{name}" key.')
     return resolved if resolved is not None else name
 
 

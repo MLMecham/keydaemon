@@ -8,6 +8,7 @@ import weakref
 from collections.abc import Callable
 
 from keydaemon import _windows
+from keydaemon._keys import hotkey_string
 from keydaemon.actions import Action
 from keydaemon.scheduler import run_scheduled
 
@@ -204,6 +205,7 @@ class DaemonRunner(Runner):
                 if not self._stop_event.is_set():
                     outcome = "finished"
             except Exception as e:
+                self.stop()  # let go of everything before anything slow, such as printing
                 if self.on_error is None:
                     raise
                 self.on_error(e)
@@ -313,11 +315,7 @@ class HotkeyRunner(Runner):
                 self._child.start()
 
     def start(self) -> None:
-        # GlobalHotKeys wants <f6>/<shift> for special keys but bare chars for letters.
-        key_str = self._hotkey
-        if len(key_str) > 1 and not key_str.startswith("<"):
-            key_str = f"<{key_str}>"
-        self._listener = _windows.hotkey_listener({key_str: self._on_activate})
+        self._listener = _windows.hotkey_listener({hotkey_string(self._hotkey): self._on_activate})
         self._listener.start()  # type: ignore[union-attr]
 
     def _stop_self(self) -> None:

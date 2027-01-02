@@ -292,7 +292,9 @@ def stop(name: str | None) -> None:
 @main.command(name="list")
 def list_macros() -> None:
     """List all macros in the keydaemon data directory."""
-    from keydaemon.loader import is_enabled, list_macros, is_profile, load_profile
+    from keydaemon.loader import (
+        check_file, is_enabled, is_profile, list_macros, load_profile,
+    )
     names = list_macros()
     if not names:
         click.echo(f"No macros in {macros_dir()} — only built-in presets:")
@@ -306,8 +308,10 @@ def list_macros() -> None:
                 tag = f" [profile: {', '.join(members) or 'empty'}]"
             if not is_enabled(name):
                 tag += " [disabled]"
+            if macro_path(name).exists():
+                check_file(name)
         except MacroError as e:
-            tag = f" [needs fixing: {e}]"
+            tag += f" [needs fixing: {e}]"
         pid = _read_pid(pid_file(name))
         if pid is not None:
             if _pid_alive(pid):
@@ -469,7 +473,7 @@ def _check_members(profile_name: str, macros: str) -> list[str]:
             problems.append(f"No macro named '{m}'.")
             missing = True
     if missing:
-        usable = [n for n in list_macros() if n != profile_name and not is_profile(n)]
+        usable = [n for n in list_macros() if n != profile_name and _is_macro(n)]
         usable += [n for n in available() if n not in usable]
         problems.append(f"Available: {', '.join(usable)}")
     if problems:
@@ -478,6 +482,15 @@ def _check_members(profile_name: str, macros: str) -> list[str]:
     for m in members:
         _ensure_macro_exists(m)  # a built-in preset becomes a file the profile can load
     return members
+
+
+def _is_macro(name: str) -> bool:
+    from keydaemon.loader import is_profile
+
+    try:
+        return not is_profile(name)
+    except MacroError:
+        return False  # its own mistakes matter when it is used, not here
 
 
 def _ensure_macro_exists(name: str) -> None:

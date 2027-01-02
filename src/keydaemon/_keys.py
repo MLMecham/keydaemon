@@ -5,6 +5,8 @@ can't be loaded at all without a display.
 """
 from __future__ import annotations
 
+import re
+
 from keydaemon.errors import did_you_mean
 
 KEY_NAMES = frozenset(
@@ -38,8 +40,8 @@ def check_key(name: str, also: frozenset[str] | set[str] = frozenset()) -> None:
 
 def check_button(name: str) -> None:
     """Raise ValueError unless `name` is a mouse button."""
-    # Linux names any extra buttons button8, button9 and so on.
-    if name in BUTTON_NAMES or (name.startswith("button") and name[6:].isdigit()):
+    # Linux calls extra buttons button8 and so on, and counts scroll_up as one.
+    if name in BUTTON_NAMES or re.fullmatch(r"button\d+|scroll_(up|down|left|right)", name):
         return
     raise ValueError(
         f'there is no mouse button called "{name}". Use left, right or middle'
@@ -47,15 +49,59 @@ def check_button(name: str) -> None:
 
 
 def check_hotkey(binding: str) -> None:
-    """Raise ValueError unless `binding` is a key, or a combo such as <ctrl>+x."""
-    if len(binding) == 1 or binding.lower() in KEY_NAMES:
+    """Raise ValueError unless `binding` is something pynput can listen for.
+
+    That is one key (f6, p), a key code (65), or a combo with < > around every name
+    longer than one character (<ctrl>+x).
+    """
+    if len(binding) == 1:
         return
-    for part in binding.split("+"):
-        name = part[1:-1] if len(part) > 2 and part[0] == "<" and part[-1] == ">" else None
-        if name is None and len(part) != 1:
-            if part.lower() in KEY_NAMES:
-                fixed = "+".join(f"<{p}>" if p in KEY_NAMES else p for p in binding.split("+"))
-                raise ValueError(f'write key combos with < >, like "{fixed}"')
-            check_key(part)
-        if name is not None and not name.isdigit():  # <65> is a key code
-            check_key(name.lower())
+    if "+" not in binding and "<" not in binding:
+        _check_bindable(binding)
+        return
+    parts = _combo_parts(binding)
+    for part in parts:
+        if len(part) == 1:
+            continue
+        name = part[1:-1]
+        if not (part.startswith("<") and part.endswith(">") and name):
+            raise ValueError(
+                f'write key combos with < > around the named keys, like "{_as_combo(binding)}"'
+            )
+        if len(name) == 1 and not name.isdigit():
+            raise ValueError(f'"{name}" doesn\'t need < > around it')
+        _check_bindable(name)
+    if len({part.lower() for part in parts}) < len(parts):
+        raise ValueError(f'"{binding}" has the same key in it twice')
+
+
+def _check_bindable(name: str) -> None:
+    if name.isdigit():  # a key code
+        return
+    if name.startswith("arrow_") and name in KEY_NAMES:  # only steps need the longer name
+        raise ValueError(f'use "{name[6:]}" for that arrow key here')
+    check_key(name.lower())
+
+
+def _combo_parts(binding: str) -> list[str]:
+    """Split at each +, except where the + is itself the key, as in <ctrl>++."""
+    parts, start = [], 0
+    for i, char in enumerate(binding):
+        if char == "+" and i != start:
+            parts.append(binding[start:i])
+            start = i + 1
+    return [*parts, binding[start:]]
+
+
+def _as_combo(binding: str) -> str:
+    """`binding` with brackets where they belong, or a stock example if it isn't clear."""
+    names = [part.strip("<> ").lower() for part in _combo_parts(binding)]
+    if not all(len(name) == 1 or name in KEY_NAMES for name in names):
+        return "<ctrl>+x"
+    return "+".join(name if len(name) == 1 else f"<{name}>" for name in names)
+
+
+def hotkey_string(binding: str) -> str:
+    """`binding` the way pynput wants it, where a lone f6 has to be <f6>."""
+    alone = len(binding) > 1 and "+" not in binding and "<" not in binding
+    return f"<{binding}>" if alone else binding

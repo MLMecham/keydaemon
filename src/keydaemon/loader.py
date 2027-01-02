@@ -39,7 +39,7 @@ from keydaemon.guard import ensure_kill_key_unreachable
 # Action string parser dispatch table — add new types here, nowhere else
 # ---------------------------------------------------------------------------
 
-_NUMBER = r"\s*((?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*"
+_NUMBER = r"\s*((?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|inf)\s*"
 _WHOLE = r"\s*([-+]?\d+)\s*"
 _KEY = r"(:|[^:]+)"  # tap:: taps the colon key
 
@@ -48,14 +48,14 @@ _STEP_FORMS = {
     "tap": (rf"{_KEY}(?::{_NUMBER})?", "tap:space, or tap:w:2 to hold it for 2 seconds"),
     "press": (_KEY, "press:shift"),
     "release": (_KEY, "release:shift"),
-    "type": (r"(.+)", "type:hello"),
+    "type": (r"(.*)", "type:hello"),
     "wait": (_NUMBER, "wait:0.5, in seconds"),
-    "click": (r"(?:\s*([^:]+?)\s*(?::\s*(\d+)\s*)?)?", "click:left, or click:left:2"),
+    "click": (r"(?:\s*([^\s:]+)\s*(?::\s*(\d+)\s*)?)?", "click:left, or click:left:2"),
     "move_to": (rf"{_WHOLE},{_WHOLE}(?::\s*(smooth)\s*)?", "move_to:500,300 or move_to:500,300:smooth"),
     "move_by": (rf"{_WHOLE},{_WHOLE}(?::\s*(smooth)\s*)?", "move_by:-50,0 or move_by:-50,0:smooth"),
     "scroll": (rf"{_WHOLE}(?::\s*(horizontal)\s*)?", "scroll:-3 or scroll:3:horizontal"),
     "stop": (r"\s*(self|all)\s*", "stop:self or stop:all"),
-    "do": (r"\s*([^:]+?)\s*", "do:heal, with the name of a macro"),
+    "do": (r"([^:]*[^:\s][^:]*)", "do:heal, with the name of a macro"),
 }
 _COLOR_STEPS = ("wait_for_color", "if_color")
 
@@ -65,21 +65,13 @@ def _parse_action(raw: str, source_path: Path, seen: set[str]) -> list[Action]:
 
     Raises ValueError saying what is wrong with it; _parse_sequence adds where it is.
     """
-    verb, _, rest = raw.partition(":")
-    verb = verb.strip().lower()
+    verb = raw.partition(":")[0].strip().lower()
     if verb in _COLOR_STEPS:
         parts = raw.split(":", 3)
         if verb == "wait_for_color":
             return [_parse_wait_for_color(raw, parts)]
         return [_resolve_branches(_parse_if_color(raw, parts), source_path, seen)]
-    if verb not in _STEP_FORMS:
-        hint = did_you_mean(verb, [*_STEP_FORMS, *_COLOR_STEPS])
-        raise ValueError(f'there is no step called "{verb}".{hint}')
-    form, example = _STEP_FORMS[verb]
-    found = re.fullmatch(form, rest, re.DOTALL)
-    if found is None:
-        raise ValueError(f"write it like {example}")
-    args = found.groups()
+    args = _step_args(raw)
 
     if verb in ("tap", "press", "release"):
         key = args[0] if len(args[0]) == 1 else args[0].strip()  # one space is the space bar
@@ -100,7 +92,21 @@ def _parse_action(raw: str, source_path: Path, seen: set[str]) -> list[Action]:
         return [ScrollAction(amount=int(args[0]), horizontal=bool(args[1]))]
     if verb == "stop":
         return [SelfStopAction() if args[0] == "self" else KillAllAction()]
-    return _load_do(args[0], source_path, seen)
+    return _load_do(args[0].strip(), source_path, seen)
+
+
+def _step_args(raw: str) -> tuple[str | None, ...]:
+    """The values after the verb of a simple step, or ValueError if it is written wrong."""
+    verb, colon, rest = raw.partition(":")
+    verb = verb.strip().lower()
+    if verb not in _STEP_FORMS:
+        hint = did_you_mean(verb, [*_STEP_FORMS, *_COLOR_STEPS])
+        raise ValueError(f'there is no step called "{verb}".{hint}')
+    form, example = _STEP_FORMS[verb]
+    found = re.fullmatch(form, rest, re.DOTALL)
+    if found is None or not (colon or verb == "click"):
+        raise ValueError(f"write it like {example}")
+    return found.groups()
 
 
 def _number(text: str) -> float:
@@ -253,8 +259,12 @@ def _parse_sequence(raw_list: list[str], source_path: Path, seen: set[str]) -> l
     return actions
 
 
-def _read_toml(path: Path) -> dict[str, Any]:
-    """Read a macro file, or raise MacroError if it has a mistake in it."""
+def _read_toml(path: Path, check: bool = True) -> dict[str, Any]:
+    """Read a macro file, or raise MacroError if it has a mistake in it.
+
+    With check=False, only a file that isn't TOML at all counts. Finding out what a
+    file is shouldn't fail because of a setting that doesn't matter yet.
+    """
     if not path.exists():
         raise MissingMacroError(f'there is no macro called "{path.stem}" in {path.parent}')
     try:
@@ -265,6 +275,8 @@ def _read_toml(path: Path) -> dict[str, Any]:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         raise MacroError(f"{path.name} isn't valid TOML: {e}") from None
+    if not check:
+        return data
     try:
         check_settings(data)
     except ValueError as e:
@@ -319,8 +331,12 @@ def load_macro(name: str) -> LoadedMacro:
     behavior = data.get("behavior", {})
     actions_data = data.get("actions", {})
 
-    trigger_type = trigger.get("type", "manual")
+    trigger_type = trigger.get("type") or meta.get("type") or "manual"
     exit_key = meta.get("exit_key")
+    if trigger_type == "expand" and trigger.get("hotkey"):
+        raise MacroError(f"{path.name}: a text trigger can't have a hotkey as well")
+    if trigger_type != "expand" and trigger.get("pattern"):
+        raise MacroError(f'{path.name}: [trigger] pattern needs type = "expand"')
 
     if trigger_type == "expand":
         expand_actions = _parse_sequence(actions_data.get("sequence", []), path, seen)
@@ -335,6 +351,11 @@ def load_macro(name: str) -> LoadedMacro:
             raise MacroError(
                 f"{path.name}: a text trigger needs a pattern under [trigger], or a line "
                 f"under [expansions]"
+            )
+        if pattern and not replace and not expand_actions:
+            raise MacroError(
+                f'{path.name}: typing "{pattern}" has nothing to do. Add steps under '
+                f"[actions], or text to type instead with replace under [behavior]"
             )
 
         # No pattern may appear inside any replacement — typing that
@@ -405,7 +426,8 @@ def is_enabled(name: str) -> bool:
     path = macro_path(name)
     if not path.exists():
         return True  # loading it reports the missing file
-    return _read_toml(path).get("meta", {}).get("enabled", True) is not False
+    meta = _read_toml(path, check=False).get("meta")
+    return not (isinstance(meta, dict) and meta.get("enabled") is False)
 
 
 def profile_exit_key(name: str) -> str | None:
@@ -425,6 +447,27 @@ def is_profile(name: str) -> bool:
     path = macro_path(name)
     if not path.exists():
         return False
-    data = _read_toml(path)
-    t = data.get("meta", {}).get("type") or data.get("trigger", {}).get("type", "")
-    return t == "profile"
+    data = _read_toml(path, check=False)
+    sections = (data.get("meta"), data.get("trigger"))
+    types = [s["type"] for s in sections if isinstance(s, dict) and s.get("type")]
+    return types[:1] == ["profile"]
+
+
+def check_file(name: str) -> None:
+    """Raise MacroError if a macro or profile's settings have a mistake in them."""
+    _read_toml(macro_path(name))
+
+
+def check_saved(text: str, filename: str) -> None:
+    """Raise MacroError if `text` couldn't be loaded back as a macro file.
+
+    Macros it refers to may not exist yet, so those aren't looked up.
+    """
+    data = tomllib.loads(text)
+    try:
+        check_settings(data)
+        for raw in data.get("actions", {}).get("sequence", []):
+            if raw.partition(":")[0] not in _COLOR_STEPS:
+                _step_args(raw)
+    except ValueError as e:
+        raise MacroError(f"{filename} can't be saved: {e}") from None
