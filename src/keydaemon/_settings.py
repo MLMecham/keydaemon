@@ -75,6 +75,7 @@ _SETTINGS: dict[str, dict[str, Callable[[Any], None]] | None] = {
         "type": _TYPES, "hotkey": _binding, "mode": _one_of("toggle", "once"), "pattern": _text,
     },
     "behavior": {"every": _seconds, "jitter": _seconds, "repeat": _times, "replace": _text},
+    "checks": None,
     "actions": {"sequence": _list},
     "expansions": None,
     "macros": {"run": _names},

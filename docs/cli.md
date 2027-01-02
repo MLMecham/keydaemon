@@ -173,10 +173,48 @@ sequence = [
 | `if_color:100,900,300x50:#C0392B:min=30%:else=heal` | Check an area instead (see below) |
 | `stop:self` / `stop:all` | The macro stops itself / everything ([safety](safety.md)) |
 | `do:other_macro` | Inline another macro's sequence (flattened at load, cycles rejected) |
+| `skip:rest` | Skip to the next round of the nearest `repeat`, or of the macro |
+| `{ if = "in_menu", do = "tap:esc" }` | Run something only if a check is true (see below) |
+| `{ repeat = 3, do = ["tap:e", "wait:0.5"] }` | Repeat some steps |
+
+### Checks and if steps
+
+A **check** is a yes or no question about the screen: is this color at this place? Name your checks under `[checks]`, then use the names in `if` steps:
+
+```toml
+[checks]
+in_menu   = "800,400,200x80:#3B82F6:min=50%"
+health_ok = "100,900,300x50:#3A7D44:min=30%"
+enemy     = "900,300,400x300:#C0392B:min=1%"
+bite      = "900,500,60x60:#C0392B:min=5%"
+
+[actions]
+sequence = [
+    { if = "in_menu", do = ["tap:esc", "skip:rest"] },
+    { if = "not health_ok", do = ["tap:1", "wait:1"] },
+    { else_if = "enemy", do = "attack" },
+    { else = "tap:w" },
+    { if = "bite", within = 20, do = "reel" },
+]
+```
+
+- **A check** is written like the start of an `if_color` step: a place, a color, and any of `min=`, `tolerance=` and `method=`. Its name can have letters, numbers, `_` and `-`.
+- **`if`, `else_if` and `else`** go right after each other. Only the first one that's true runs, then the macro carries on with the next step.
+- **`do`** is one step (`"tap:w"`), the name of a saved macro (`"attack"`), or a list of steps. A list can have more ifs in it. Inside a list, a saved macro is written `"do:attack"`.
+- **`and`, `or` and `not`** join checks: `{ if = "enemy and not in_menu", do = "attack" }`. If you use both `and` and `or`, add parentheses: `"enemy and (health_ok or in_menu)"`.
+- **`within = 20`** keeps looking for up to 20 seconds. If it still isn't true by then, that counts as no, and any `else` runs. It looks every 0.5 seconds, or as often as you say with `every = 0.1`.
+- **`skip:rest`** skips to the next round. Inside a `repeat` that's the next round of the repeat, and otherwise of the whole macro. The skipped round still counts, and the macro still waits for `every`. Keys that the skipped steps would have let go of stay held.
+
+Each step in `{ }` has to be on one line, except that a list in `[ ]` can go over several lines.
+
+!!! tip "Not seeing something isn't the same as seeing the opposite"
+    `not health_ok` is also true when the health bar isn't on the screen at all, such as on a loading screen. Add a check that the game is showing: `"playing and not health_ok"`.
+
+If a macro runs another one, each uses the checks in its own file. `skip:rest` only ends the macro it's written in, but `stop:self` stops the whole thing.
 
 ### Matching colors
 
-A color matches if its red, green and blue are each close to the one you gave. Two options change that, on both `if_color` and `wait_for_color`:
+A color matches if its red, green and blue are each close to the one you gave. Two options change that, on checks, `if_color` and `wait_for_color`:
 
 - **`tolerance=8`** is how different it may be, from 0 (exactly that color) to 100. The default is 4, which allows each of red, green and blue to be off by 10 out of 255.
 - **`method=hue`** changes how the difference is measured:
@@ -196,7 +234,7 @@ For example: `if_color:120,980:#3B82F6:method=hue:then=tap:e`. The matching is d
 
 ### Checking an area
 
-`if_color` and `wait_for_color` can check an area instead of one pixel. Give its top-left corner and then its size: `100,900,300x50` is 300 pixels wide and 50 tall.
+Checks, `if_color` and `wait_for_color` can look at an area instead of one pixel. Give its top-left corner and then its size: `100,900,300x50` is 300 pixels wide and 50 tall.
 
 - **Without `min`**, one matching pixel anywhere in the area is enough. A single stray pixel counts, so try `min=1%` if it matches when it shouldn't.
 - **With `min=30%`**, at least 30% of the area has to match.

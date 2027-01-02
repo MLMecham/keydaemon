@@ -15,11 +15,15 @@ from keydaemon.actions import (
     ReleaseAction,
     ScrollAction,
     SelfStopAction,
+    SkipRestAction,
+    TableStep,
     TapAction,
     TypeAction,
     WaitAction,
     WaitForColorAction,
 )
+
+from keydaemon.checks import Check, check_name
 
 if TYPE_CHECKING:
     from keydaemon.runner import DaemonRunner, ExpandRunner, HotkeyRunner
@@ -38,6 +42,7 @@ class MacroBuilder:
         self._hotkey_mode: str = "toggle"
         self._expansions: dict[str, str] = {}
         self._expand_pattern: str | None = None  # action-mode pattern (no replace)
+        self._checks: dict[str, Check] = {}
 
     # ------------------------------------------------------------------
     # Scheduling
@@ -267,9 +272,102 @@ class MacroBuilder:
         )
         return self
 
+    def check(
+        self,
+        name: str,
+        x: int,
+        y: int,
+        hex_color: str,
+        tolerance: float | None = None,
+        *,
+        size: tuple[int, int] | None = None,
+        min_percent: float | None = None,
+        method: str = COLOR_METHOD,
+    ) -> MacroBuilder:
+        """Name a yes or no question about the screen, for if_() and else_if() to ask.
+
+        This isn't a step: nothing looks at the screen until one of those needs it. The
+        other arguments work as in wait_for_color.
+        """
+        check_name(name)
+        self._add_check(name, Check(
+            x=x, y=y, hex_color=hex_color, size=size, min_percent=min_percent,
+            tolerance=tolerance, method=method,
+        ))
+        return self
+
+    def if_(
+        self,
+        condition: str,
+        do: str | list | MacroBuilder,
+        *,
+        within: float | None = None,
+        every: float | None = None,
+    ) -> MacroBuilder:
+        """Run `do` if `condition` is true, such as "bag_full and not in_menu".
+
+        `condition` joins names given to check() with and, or, not and parentheses. `do`
+        is one step written as in a macro file ("tap:h"), a saved macro's name ("heal"),
+        a list of steps, or another builder such as ``keydaemon.macro().tap("h")``, whose
+        steps and checks are used.
+
+        `within` keeps looking for up to that many seconds, every half second unless
+        `every` says otherwise. Running out of time is the same as not being true.
+        """
+        return self._add_if("if", condition, do, within, every)
+
+    def else_if(
+        self,
+        condition: str,
+        do: str | list | MacroBuilder,
+        *,
+        within: float | None = None,
+        every: float | None = None,
+    ) -> MacroBuilder:
+        """Right after if_() or else_if(): run `do` if none before it ran and this is true."""
+        return self._add_if("else_if", condition, do, within, every)
+
+    def else_(self, do: str | list | MacroBuilder) -> MacroBuilder:
+        """Right after if_() or else_if(): run `do` if none of them ran."""
+        self._actions.append(TableStep({"else": self._steps(do)}))
+        return self
+
+    def _add_if(
+        self, kind: str, condition: str, do: str | list | MacroBuilder,
+        within: float | None, every: float | None,
+    ) -> MacroBuilder:
+        table = {kind: condition, "within": within, "every": every, "do": self._steps(do)}
+        self._actions.append(TableStep({k: v for k, v in table.items() if v is not None}))
+        return self
+
+    def _steps(self, do: str | list | MacroBuilder) -> str | list:
+        if not isinstance(do, MacroBuilder):
+            return do
+        for name, check in do._checks.items():
+            self._add_check(name, check)
+        return list(do._actions)
+
+    def _add_check(self, name: str, check: Check) -> None:
+        if self._checks.get(name, check) != check:
+            raise ValueError(f'there are two different checks called "{name}"')
+        self._checks[name] = check
+
     # ------------------------------------------------------------------
     # Composition
     # ------------------------------------------------------------------
+
+    def repeat_steps(self, times: int, do: str | list | MacroBuilder) -> MacroBuilder:
+        """Run `do` several times at this point. It takes the same things as in if_().
+
+        repeat() and loop() repeat the whole macro instead.
+        """
+        self._actions.append(TableStep({"repeat": times, "do": self._steps(do)}))
+        return self
+
+    def skip_rest(self) -> MacroBuilder:
+        """Skip to the next round of the nearest repeat_steps(), or of the macro."""
+        self._actions.append(SkipRestAction())
+        return self
 
     def do(self, name: str) -> MacroBuilder:
         """Run the saved macro `name`'s action sequence at this point.
@@ -317,7 +415,7 @@ class MacroBuilder:
 
         # Flatten .do() refs first so the guard sees the real combined
         # sequence — a sub-macro must not be able to smuggle in kill-combo keys.
-        actions = resolve_do_actions(self._actions)
+        actions = resolve_do_actions(self._actions, self._checks)
         ensure_kill_key_unreachable(
             actions, hotkey=self._hotkey, exit_key=self._exit_key,
             repeat_times=self._passes(),
@@ -371,10 +469,10 @@ class MacroBuilder:
         from keydaemon._paths import macro_path
         from keydaemon.export import builder_to_toml
         from keydaemon.guard import ensure_kill_key_unreachable
-        from keydaemon.loader import check_saved
+        from keydaemon.loader import check_saved, resolve_do_actions
 
         ensure_kill_key_unreachable(
-            self._actions, hotkey=self._hotkey, exit_key=self._exit_key, name=name,
+            resolve_do_actions(self._actions, self._checks, lookup=False), hotkey=self._hotkey, exit_key=self._exit_key, name=name,
             repeat_times=self._passes(),
         )
         text = builder_to_toml(self, name=name, description=description)

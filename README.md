@@ -148,6 +148,10 @@ Because the program stays armed between presses, the toggle key *is* your start 
 | `.wait_for_color(x, y, "#3A7D44", every=0.2)` | Check every 0.2 s instead of every 0.5 s |
 | `.if_color(x, y, "#3A7D44", then="heal", otherwise="tap:a")` | Check once, then run a saved macro or one step |
 | `.if_color(x, y, "#C0392B", size=(300, 50), min_percent=30, otherwise="heal")` | Check an area: is at least 30% of it this color? |
+| `.check("enemy", x, y, "#C0392B")` | Name a question about the screen, for the steps below |
+| `.if_("enemy and not in_menu", "attack")` | Run a macro, a step or a list of steps if it's true. Add `within=20` to keep looking |
+| `.else_if("in_menu", "tap:esc")` / `.else_("tap:w")` | Otherwise |
+| `.repeat_steps(3, ["tap:e", "wait:0.5"])` / `.skip_rest()` | Repeat a few steps / skip to the next round |
 
 ### Timing & anti-detection
 | Builder | Description |
