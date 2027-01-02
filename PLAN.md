@@ -482,8 +482,9 @@ Python all read and write that same list.
    gets its own default tolerance. Tests record the expected answers for each method, a scheduled run
    tries the newest hextol, and the requirement gets an upper limit again (`<0.5`).
 4. Done: **checks and if steps,** described below.
-5. **Name review, then release.** Renaming is free until then. Ask someone else what they think each
-   word in an example file does.
+5. **Name review, then release.** Renaming is free until then. A fresh pair of eyes (an agent that hadn't
+   seen the project) read an example file and understood most of it. It suggested `wait_up_to` for
+   `within`, `next:round` for `skip:rest`, and `min_area` for `min`. Undecided; a person's view would help.
 
 ### 0.5.0, seeing what a macro sees
 6. **`keydaemon check`** presses nothing. It shows:
